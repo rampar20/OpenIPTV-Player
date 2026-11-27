@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The back arrow beside the title in the player's controls, the desktop's chevron. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.4,5.4 L9,11.8 l6.4,6.4 -1.4,1.4 L6.2,11.8 14,4z" />
+</vector>

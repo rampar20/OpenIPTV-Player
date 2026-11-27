@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OpenIPTV.Main" parent="Theme.OpenIPTV">
+        <item name="android:windowBackground">@drawable/splash_window</item>
+        <item name="android:windowSplashScreenBackground">@color/panel</item>
+        <!-- Android 12 and later show a square icon in a circle here, so the wide logo lost its
+             name (#44). The launcher icon's mark on its teal fills that circle as Android means. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/app_icon_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/app_icon_background</item>
+    </style>
+</resources>

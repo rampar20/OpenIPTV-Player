@@ -1,0 +1,11 @@
+[package]
+name = "openiptv-lan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Finding and announcing OpenIPTV sync servers on the local network"
+
+[dependencies]
+openiptv-core = { path = "../openiptv-core" }
+if-addrs = "0.13"
+mdns-sd = "0.21.7"

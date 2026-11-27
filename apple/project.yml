@@ -1,0 +1,62 @@
+# XcodeGen's description of the Xcode project, so the project itself is generated and never
+# committed. apple/build-rust.sh runs `xcodegen generate` once the Rust library is built.
+name: OpenIPTV
+options:
+  bundleIdPrefix: org.openiptv
+  createIntermediateGroups: true
+configFiles:
+  Debug: Generated/Version.xcconfig
+  Release: Generated/Version.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    CODE_SIGN_STYLE: Automatic
+    # Set your own team in Xcode (Signing & Capabilities); a free Apple ID works for your devices.
+    DEVELOPMENT_TEAM: ""
+targets:
+  OpenIPTV:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+      - path: Generated/swift
+    dependencies:
+      - framework: Frameworks/OpenIPTVCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: OpenIPTV
+        PRODUCT_BUNDLE_IDENTIFIER: org.openiptv.player
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Generated/iOS-Info.plist
+      properties: &properties
+        CFBundleDisplayName: OpenIPTV
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        # Panels and playlists are usually plain HTTP, and the live recorder serves 127.0.0.1.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: OpenIPTV looks for your IPTV-Sync Hub on this network.
+        NSBonjourServices:
+          - _openiptv._tcp
+  OpenIPTV-TV:
+    type: application
+    platform: tvOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+      - path: Generated/swift
+    dependencies:
+      - framework: Frameworks/OpenIPTVCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: OpenIPTV
+        # The same id as the iPhone app, so one purchase or TestFlight invite covers both.
+        PRODUCT_BUNDLE_IDENTIFIER: org.openiptv.player
+    info:
+      path: Generated/tvOS-Info.plist
+      properties: *properties

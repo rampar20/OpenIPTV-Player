@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OpenIPTV" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <!-- Only for the main screen. The player keeps a black window behind its video. -->
+    <style name="Theme.OpenIPTV.Main" parent="Theme.OpenIPTV">
+        <item name="android:windowBackground">@drawable/splash_window</item>
+    </style>
+</resources>

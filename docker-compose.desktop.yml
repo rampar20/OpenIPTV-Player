@@ -1,0 +1,42 @@
+# IPTV-Sync Hub on Docker Desktop (Windows or Mac), which keeps containers on a network of their
+# own. Start it with:
+#
+#   docker compose -f docker-compose.desktop.yml up -d
+#   docker logs iptv-sync-hub
+#
+# The log shows a setup token. Open http://localhost:8080 and enter it to choose a login.
+#
+# TVs cannot find the hub by themselves this way, because announcements do not leave that
+# network. They can still pair by typing this computer's network address. docker-compose.yml
+# lists every other setting the hub takes, and docs/DOCKER.md explains them.
+services:
+  iptv-sync-hub:
+    # Built from this folder. To use a published image instead, remove "build" and name it:
+    # image: yourname/iptv-sync-hub:latest
+    build: .
+    container_name: iptv-sync-hub
+    hostname: iptv-sync-hub
+    restart: unless-stopped
+    environment:
+      # The name on the admin page and on every device ("Managed by ..."). The container's,
+      # iptv-sync-hub, unless set.
+      # - OPENIPTV_HUB_NAME=Sync Hub
+      # Watch: OpenIPTV in a browser, and on a phone's home screen, at http://THIS-COMPUTER:8080/watch/
+      # for the admin's and profiles' logins. Off unless this says true. Put the hub behind HTTPS
+      # before using it away from home. See docs/WATCH.md.
+      - OPENIPTV_WATCH=false
+
+      # The addresses the container can see are of no use to a TV, so the page leaves them out.
+      - OPENIPTV_BRIDGED=1
+      # Docker Desktop cannot share the computer's time zone, so name it here.
+      - TZ=${TZ:-Etc/UTC}
+    ports:
+      # The admin page, then the port devices use. Change the number on the left to put either
+      # on another port of this computer.
+      - "8080:8080"
+      - "47810:47810"
+    volumes:
+      - iptv-sync-hub-data:/data
+
+volumes:
+  iptv-sync-hub-data:

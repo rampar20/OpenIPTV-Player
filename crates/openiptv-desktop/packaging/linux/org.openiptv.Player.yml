@@ -1,0 +1,29 @@
+# Built by build-packages.sh, which fills the stage folder this reads from.
+# It packages the binary the script already compiled, so the build machine's glibc must
+# not be newer than this runtime's. Flathub would need a build from source instead.
+app-id: org.openiptv.Player
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: openiptv
+finish-args:
+  - --share=network
+  - --share=ipc
+  # The app always uses X11, because its video webview needs it.
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Keeps passwords in the system's credential store.
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: openiptv
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 openiptv /app/bin/openiptv
+      - install -Dm644 openiptv.svg /app/share/icons/hicolor/scalable/apps/org.openiptv.Player.svg
+      - sed 's/^Icon=.*/Icon=org.openiptv.Player/' openiptv.desktop > org.openiptv.Player.desktop
+      - install -Dm644 org.openiptv.Player.desktop /app/share/applications/org.openiptv.Player.desktop
+      - install -Dm644 org.openiptv.Player.metainfo.xml /app/share/metainfo/org.openiptv.Player.metainfo.xml
+    sources:
+      - type: dir
+        path: stage

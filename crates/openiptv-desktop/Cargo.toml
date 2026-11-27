@@ -1,0 +1,47 @@
+[package]
+name = "openiptv-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Desktop UI for OpenIPTV Player (Windows, Linux, macOS)"
+
+[[bin]]
+name = "openiptv"
+path = "src/main.rs"
+
+[features]
+# Development only: an MCP server that lets a coding agent drive the running app.
+dev-mcp = ["dep:base64"]
+
+[dependencies]
+base64 = { version = "0.22", optional = true }
+openiptv-core = { path = "../openiptv-core" }
+eframe = "0.32"
+egui = "0.32"
+egui_extras = { version = "0.32", features = ["all_loaders"] }
+# egui_extras decodes posters with the image crate, but does not turn on JPEG or PNG.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "cookies", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+wry = "0.53"
+dpi = "0.1"
+raw-window-handle = "0.6"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+dirs = "5"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+resvg = "0.45"
+openiptv-lan = { path = "../openiptv-lan" }
+openiptv-sync-hub = { path = "../openiptv-sync-hub" }
+
+[build-dependencies]
+ico = "0.4"
+resvg = "0.45"
+winresource = "0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# wry draws with WebKitGTK, which needs GTK started and its events pumped by the host.
+gtk = "0.18"
+# The same winit that eframe uses, for its X error hook.
+winit = { version = "0.30", default-features = false, features = ["x11"] }

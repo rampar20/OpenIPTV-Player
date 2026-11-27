@@ -1,0 +1,2 @@
+# These run on Linux, including inside Docker on a Windows checkout.
+*.sh text eol=lf

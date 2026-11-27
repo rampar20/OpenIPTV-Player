@@ -1,0 +1,26 @@
+[package]
+name = "openiptv-sync-hub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Holds OpenIPTV playlists and settings for its clients, edited on its web admin page"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "iptv-sync-hub"
+path = "src/main.rs"
+
+[dependencies]
+openiptv-core = { path = "../openiptv-core" }
+openiptv-lan = { path = "../openiptv-lan" }
+argon2 = "0.5"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Watch: streams and posters passed on to browsers, and their addresses signed. Core has both already.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }

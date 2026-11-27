@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.openiptv.Player</id>
+  <name>OpenIPTV</name>
+  <summary>Bring your own IPTV playlist</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <description>
+    <p>An open-source IPTV player for Xtream and M3U playlists you are allowed to use. It has no paywall, trial, or license key, and it comes with no channels.</p>
+  </description>
+  <launchable type="desktop-id">org.openiptv.Player.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+</component>

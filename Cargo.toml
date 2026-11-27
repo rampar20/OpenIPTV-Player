@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/openiptv-core", "crates/openiptv-desktop", "crates/openiptv-lan", "crates/openiptv-mobile", "crates/openiptv-sync-hub"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/openiptv/openiptv-player"
+description = "Open-source, paywall-free IPTV player for your own playlists"
+
+# A PIN check is deliberately heavy work, which would freeze a debug build's UI.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

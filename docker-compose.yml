@@ -1,0 +1,60 @@
+# IPTV-Sync Hub on a Linux server or NAS. Every setting the hub takes is below; the ones
+# commented out are optional. docs/DOCKER.md explains each, and how to publish the image.
+#
+#   docker compose up -d
+#   docker logs iptv-sync-hub
+#
+# The log shows a setup token. Open http://THIS-COMPUTER:8080 and enter it to choose a login.
+# On Docker Desktop (Windows or Mac), use docker-compose.desktop.yml instead.
+services:
+  iptv-sync-hub:
+    # Built from this folder. To use a published image instead, remove "build" and name it:
+    # image: yourname/iptv-sync-hub:latest
+    build: .
+    container_name: iptv-sync-hub
+    restart: unless-stopped
+    # The computer's own network, which is how TVs find the hub by themselves. With it, "ports"
+    # is ignored: change the ports below instead.
+    network_mode: host
+    environment:
+      # The admin page's port. 8080 unless set.
+      # - OPENIPTV_HUB_PORT=8080
+      # The port devices use. 47810 unless set; devices look there first.
+      # - OPENIPTV_SYNC_PORT=47810
+
+      # The name on the admin page and on every device ("Managed by ..."). The computer's
+      # name unless set.
+      # - OPENIPTV_HUB_NAME=Sync Hub
+
+      # The admin login, instead of the setup token. The username is admin unless set. It is
+      # used at every start in place of a login chosen on the page, and never saved, so it has
+      # to stay here.
+      # - OPENIPTV_ADMIN_USER=admin
+      # - OPENIPTV_ADMIN_PASSWORD=choose-a-password
+
+      # App updates for paired Android devices. Set the repository with the releases, by its
+      # web address (Gitea, Forgejo, GitHub, or GitLab), and a read-only token if it is
+      # private. With neither, no updates are offered; with only a token, the project's own
+      # repository is read.
+      # - OPENIPTV_UPDATE_REPO=https://github.com/owner/OpenIPTV
+      # - OPENIPTV_UPDATE_TOKEN=paste-the-token-here
+      # Only when the address does not say which kind of site it is, as a company's own
+      # GitHub or GitLab: gitea, github, or gitlab.
+      # - OPENIPTV_UPDATE_FORGE=github
+
+      # Watch: OpenIPTV in a browser, and on a phone's home screen, at http://THIS-SERVER:8080/watch/
+      # for the admin's and profiles' logins. Off unless this says true. Put the hub behind HTTPS
+      # before using it away from home. See docs/WATCH.md.
+      - OPENIPTV_WATCH=false
+
+      # The time zone, such as Europe/London. Without it the hub follows the server's clock
+      # through the /etc/localtime mount below, and without both, UTC.
+      # - TZ=Europe/London
+    volumes:
+      # Everything the hub keeps: its login, list, paired devices, profiles, and updates.
+      - iptv-sync-hub-data:/data
+      # The server's clock and time zone.
+      - /etc/localtime:/etc/localtime:ro
+
+volumes:
+  iptv-sync-hub-data:

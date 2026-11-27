@@ -1,0 +1,262 @@
+:root {
+  color-scheme: dark;
+  --back: #0b1d20;
+  --panel: #12292d;
+  --line: #34767a;
+  --text: #e8f1f2;
+  --muted: #9db4b7;
+  --teal: #12808a;
+  --teal-hover: #169aa6;
+  --danger: #b3382f;
+  --danger-hover: #cf4438;
+  --problem: #ff8a7d;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--back);
+  color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+/* On a phone the version and Log Out wrap under the name, which breaks only between words. */
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 20px;
+}
+
+/* The mark's frame fits its drawing (#72), so only its height is set. */
+header img { width: auto; height: 30px; flex: none; }
+header .meta { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.3; }
+header .actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Information and Update Available beside the header's buttons: a round icon and its label, whose
+   words show under the header on hover, or on a tap on a touch screen (#74). */
+.tip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; color: var(--muted); font-size: 14px; cursor: help; white-space: nowrap; }
+.tip:hover, .tip:focus { color: var(--text); background: #1b3a3e; }
+.tip:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.tip-icon { width: 22px; height: 22px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font: 700 14px/1 Georgia, "Times New Roman", serif; border: 2px solid var(--teal-hover); color: var(--teal-hover); }
+.tip.update { color: var(--problem); }
+.tip.update .tip-icon { font-family: inherit; border-color: var(--problem); color: var(--problem); }
+.tip .bubble { display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 3; width: min(440px, calc(100vw - 24px)); text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; cursor: default; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+.tip:hover .bubble, .tip:focus .bubble { display: block; }
+header h1 { flex: 1 1 10em; min-width: 0; margin: 0; font-size: 22px; overflow-wrap: break-word; }
+
+h2 { margin: 0 0 10px; font-size: 17px; }
+
+section {
+  background: var(--panel);
+  border: 1px solid #1f4347;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+section.narrow { max-width: 420px; margin: 48px auto; }
+
+p { margin: 0 0 10px; }
+.muted { color: var(--muted); font-size: 14px; }
+.problem { color: var(--problem); min-height: 1.4em; margin: 8px 0 0; }
+code { font-size: 14px; overflow-wrap: anywhere; }
+
+label { display: block; margin-bottom: 12px; font-size: 14px; color: var(--muted); }
+
+input, select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+}
+
+button {
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* A link that looks like the buttons beside it, as Watch in the header. */
+a.button {
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+a.button:hover { background: #1b3a3e; }
+
+button:hover { background: #1b3a3e; }
+button:disabled { opacity: 0.45; cursor: default; }
+button:disabled:hover { background: transparent; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+button.small { padding: 4px 9px; font-size: 14px; }
+button.primary { background: var(--teal); border-color: var(--teal); font-weight: 600; }
+button.primary:hover { background: var(--teal-hover); }
+button.danger { background: var(--danger); border-color: var(--danger); font-weight: 600; }
+button.danger:hover { background: var(--danger-hover); }
+
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.row.end { justify-content: flex-end; }
+.grow { flex: 1; min-width: 180px; }
+.gap { margin-top: 12px; }
+.gap-under { margin-bottom: 12px; }
+.row input { margin-top: 0; }
+.row label { margin-bottom: 0; }
+
+label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
+label.check input { width: auto; margin: 0; }
+fieldset.devices { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; display: grid; gap: 6px; max-height: 180px; overflow-y: auto; }
+fieldset.devices legend { padding: 0 4px; }
+.access { margin-left: 16px; }
+input[type="color"] { width: 90px; height: 38px; padding: 3px; }
+
+[hidden] { display: none !important; }
+
+.categories { list-style: none; margin: 0; padding: 0; }
+
+.category {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 4px;
+  border-top: 1px solid #1f4347;
+  cursor: grab;
+}
+
+.category.target { border-top: 2px solid #fff; }
+.category.off .name { color: var(--muted); }
+.category.picked { background: rgba(18, 128, 138, 0.22); }
+.category .pick { width: auto; margin: 0 4px 0 2px; flex: none; }
+
+/* Over the list while categories are ticked, and kept in view while scrolling it. */
+.selection {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--panel);
+  border: 1px solid var(--teal);
+  border-radius: 8px;
+}
+.category .name { min-width: 140px; overflow-wrap: anywhere; }
+.handle { color: var(--muted); padding: 0 4px; }
+
+section > button + p.muted { margin-top: 10px; }
+
+.token {
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0 4px;
+}
+
+.device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid #1f4347;
+}
+
+.device strong { overflow-wrap: anywhere; }
+
+/* A profile's picture, or its initial, in a circle. */
+.avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #1d3a3e;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-weight: 700;
+}
+
+dialog {
+  width: min(480px, calc(100vw - 24px));
+  max-width: 100%;
+  /* Device Settings is taller than a phone's screen. */
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px;
+}
+
+dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+
+/* Phones. */
+@media (max-width: 560px) {
+  main { padding: 16px 12px 40px; }
+  section { padding: 14px 12px; }
+  section.narrow { margin: 24px auto; }
+  /* The name takes the first line beside the icon, and the version and Log Out share the next. */
+  header h1 { font-size: 20px; flex-basis: calc(100% - 52px); }
+  header .meta { flex-basis: 100%; align-items: flex-start; }
+  header .meta .muted { font-size: 13px; }
+  /* Back and the playlist's name share a line on its categories. */
+  header button + h1 { flex: 1 1 0; flex-basis: 0; }
+  .category .name { flex: 1 1 calc(100% - 40px); }
+  .category button { flex: 1 1 0; }
+  header .actions { flex-basis: 100%; }
+  header .actions > * { flex: 1 1 0; text-align: center; white-space: nowrap; }
+  /* The two icons share a line of their own above the buttons. */
+  header .actions > .tip { flex: 1 1 calc(50% - 4px); justify-content: center; }
+  /* A row's picture and words share the first line, and its buttons share the next (#70). */
+  .device { gap: 8px 12px; }
+  .device .grow { min-width: 0; }
+  .device .avatar + .grow { flex-basis: calc(100% - 52px); }
+  .device > button { flex: 1 1 0; white-space: nowrap; }
+  .access { margin-left: 0; display: block; }
+  .row > button { flex: 1 1 auto; }
+  .token { font-size: 32px; }
+  .grow { min-width: 0; flex-basis: 100%; }
+  .device .grow { flex-basis: 100%; }
+  dialog { padding: 14px; }
+}
+
+/* Touch screens cannot drag a row, and need bigger buttons to hit. */
+@media (pointer: coarse) {
+  button { min-height: 44px; }
+  button.small { min-height: 40px; padding: 6px 12px; }
+  .category { cursor: default; gap: 8px; padding: 10px 2px; }
+  .category .handle { display: none; }
+  .category .name { flex-basis: calc(100% - 40px); }
+}
+
+/* What a device is playing from an account with a connection limit. */
+.playing { color: var(--teal-hover); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shows before the app's first frame. SplashScreen draws the logo at this size and place. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/panel" />
+    <item
+        android:width="420dp"
+        android:height="179dp"
+        android:drawable="@drawable/splash_logo"
+        android:gravity="center" />
+</layer-list>

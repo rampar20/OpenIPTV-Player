@@ -1,0 +1,29 @@
+/target
+/dist/
+**/*.rs.bk
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.env
+*.pdb
+# Reference screenshots of a commercial app. Its branding must not enter this repo.
+/assets/screens/
+
+# Android build output. The Rust libraries and Kotlin bindings are generated.
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/app/src/main/jniLibs/
+/android/local.properties
+
+# What the Sync Hub keeps, when run from here.
+sync-hub-data/
+
+# Apple build output. apple/build-rust.sh makes the library, bindings, and Xcode project.
+/apple/Generated/
+/apple/Frameworks/
+/apple/*.xcodeproj/
+/apple/build/
+xcuserdata/

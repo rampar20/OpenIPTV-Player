@@ -1,0 +1,2 @@
+# The desktop's screen functions take what they draw from, and an egui Ui, so they run long.
+too-many-arguments-threshold = 12

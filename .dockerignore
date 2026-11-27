@@ -1,0 +1,8 @@
+.git
+.mcp.json
+target
+dist
+android
+# Screenshots of a commercial app. These must never reach an image.
+assets/screens
+**/*.pdb

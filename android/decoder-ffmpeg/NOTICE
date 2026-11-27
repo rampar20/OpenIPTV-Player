@@ -1,0 +1,13 @@
+This module's native library, libffmpegJNI.so, contains:
+
+FFmpeg 6.0, licensed under the GNU Lesser General Public License, version 2.1 or later.
+Source: https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz
+Build configuration: build_ffmpeg.sh in this folder. It enables only the ac3, eac3, dca,
+truehd, mlp, mp2, and alac decoders, and does not use --enable-gpl or --enable-nonfree.
+
+To use a different FFmpeg, change build_ffmpeg.sh, run it with an Android NDK, and rebuild
+the app. libffmpegJNI.so is a separate library inside the APK and can be replaced.
+
+The Java sources and src/main/jni/ffmpeg_jni.cc come from AndroidX Media3 1.11.1
+(https://github.com/androidx/media), licensed under the Apache License 2.0. See LICENSE-media3.
+ExperimentalFfmpegVideoRenderer.java was left out, because this app uses FFmpeg only for audio.

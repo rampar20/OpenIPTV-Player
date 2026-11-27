@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenIPTV
+Comment=Bring your own playlist
+Exec=openiptv
+Icon=openiptv
+Categories=AudioVideo;Video;Player;TV;
+Terminal=false
+StartupWMClass=openiptv

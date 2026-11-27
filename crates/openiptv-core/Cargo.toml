@@ -1,0 +1,23 @@
+[package]
+name = "openiptv-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Playlist, Xtream Codes, M3U, and XMLTV helpers for OpenIPTV Player"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "gzip", "json", "rustls-tls"] }
+argon2 = "0.5"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+flate2 = "1"
+quick-xml = "0.37"
+uuid = { version = "1", features = ["v4"] }
+chacha20poly1305 = "0.10"
+hmac = "0.12"
+sha2 = "0.10"
+spake2 = "0.4"

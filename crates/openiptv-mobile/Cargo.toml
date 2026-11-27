@@ -1,0 +1,24 @@
+[package]
+name = "openiptv-mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bindings that let the Android app use openiptv-core"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# Only for generating the Kotlin side during the Android build.
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+openiptv-core = { path = "../openiptv-core" }
+thiserror = "2"
+uniffi = "0.32"
+uuid = { version = "1", features = ["v4"] }
