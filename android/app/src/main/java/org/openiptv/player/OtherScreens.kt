@@ -55,6 +55,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -199,6 +200,62 @@ internal fun FirstPlaylistDialog(onYes: () -> Unit, onNo: () -> Unit) {
                 ActionButton("Yes", Tone.Primary, Modifier.focusRequester(yes), onClick = onYes)
                 ActionButton("No", onClick = onNo)
             }
+        }
+    }
+}
+
+/** Back on Home, on a TV: whether to close the app for good, rather than leave it running (#95). */
+@Composable
+internal fun QuitDialog(onQuit: () -> Unit, onStay: () -> Unit) {
+    val cancel = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        cancel.tryFocus()
+    }
+    Dialog(onDismissRequest = onStay, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()
+                .background(HomeCard, RoundedCornerShape(12.dp)).border(1.dp, CardEdge, RoundedCornerShape(12.dp)).padding(24.dp),
+        ) {
+            Text("Are you sure you want to quit?", color = TextColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = WrappedLines)
+            Spacer(Modifier.height(6.dp))
+            Text("OpenIPTV closes completely, and starts from the beginning next time.", color = Muted, fontSize = 15.sp, lineHeight = WrappedLines)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.align(Alignment.End)) {
+                ActionButton("Quit", Tone.Primary, onClick = onQuit)
+                ActionButton("Cancel", modifier = Modifier.focusRequester(cancel), onClick = onStay)
+            }
+        }
+    }
+}
+
+/**
+ * "Are you still watching?" (#95), counting down a minute. Yes, or Back, which only someone
+ * watching presses, keeps playing; the time running out closes the app.
+ */
+@Composable
+internal fun StillWatchingPrompt(onYes: () -> Unit, onTimeUp: () -> Unit) {
+    val yes = remember { FocusRequester() }
+    var seconds by remember { mutableIntStateOf(StillWatching.ANSWER_SECONDS) }
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        yes.tryFocus()
+        while (seconds > 0) {
+            delay(1_000)
+            seconds -= 1
+        }
+        onTimeUp()
+    }
+    Dialog(onDismissRequest = onYes, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier.padding(16.dp).widthIn(max = 520.dp).fillMaxWidth()
+                .background(HomeCard, RoundedCornerShape(12.dp)).border(1.dp, CardEdge, RoundedCornerShape(12.dp)).padding(24.dp),
+        ) {
+            Text("Are you still watching?", color = TextColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = WrappedLines)
+            Spacer(Modifier.height(6.dp))
+            Text(tf("OpenIPTV closes in {seconds} seconds.", "seconds" to seconds), color = Muted, fontSize = 15.sp, lineHeight = WrappedLines)
+            Spacer(Modifier.height(16.dp))
+            ActionButton("Yes", Tone.Primary, Modifier.focusRequester(yes).align(Alignment.End), onClick = onYes)
         }
     }
 }
@@ -693,10 +750,12 @@ internal fun DetailScreen(store: PlaylistStore, item: Item, focus: FocusMemory, 
         }
         RevealButton("watched", if (watched) "Mark Unwatched" else "Mark Watched", reveal, Modifier.remembered(focus, "watched"), onClick = {
             store.toggleWatched(item, allEpisodes)
+            ProfileNudge.changed()
             marks += 1
         }) { EyeIcon(watched) }
         RevealButton("fav", "Favourite", reveal, Modifier.remembered(focus, "fav"), onClick = {
             favorite = store.toggleFavorite(item)
+            ProfileNudge.changed()
         }) { AssetIcon("Favorites", 20.dp, if (favorite) Teal else Color.White) }
         // Locks on a synced playlist are set on the Sync Hub.
         if (!store.activeIsSynced()) {

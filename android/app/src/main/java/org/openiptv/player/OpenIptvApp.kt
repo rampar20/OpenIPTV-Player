@@ -52,6 +52,8 @@ class OpenIptvApp : Application(), ImageLoaderFactory {
         super.onCreate()
         Tr.follow(store)
         Connections.watchTaken(this)
+        // Quitting, sleep, and another app playing close the app for good on a TV (#95).
+        Leaving.watch(this)
         // OpenIPTV_logo.svg names Franklin Gothic, which Android does not have. Its usual
         // fallback is a serif too wide for the logo, so give it the closest system font.
         SVG.registerExternalFileResolver(object : SVGExternalFileResolver() {

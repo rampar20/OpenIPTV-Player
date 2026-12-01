@@ -145,6 +145,11 @@ input[type="color"] { width: 90px; height: 38px; padding: 3px; }
 
 .category.target { border-top: 2px solid #fff; }
 .category.off .name { color: var(--muted); }
+/* A hidden category's name is struck through and its Show button red (#94). */
+.category .struck { text-decoration: line-through; }
+button.show-hidden { border-color: var(--problem); color: var(--problem); }
+button.show-hidden:hover { background: rgba(255, 138, 125, 0.14); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .category.picked { background: rgba(18, 128, 138, 0.22); }
 .category .pick { width: auto; margin: 0 4px 0 2px; flex: none; }
 
@@ -175,6 +180,15 @@ section > button + p.muted { margin-top: 10px; }
   font-variant-numeric: tabular-nums;
   margin: 2px 0 4px;
 }
+
+/* The access token with its copy button beside it (#94). */
+.token-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.icon-button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.icon-button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
+.icon-button svg rect:last-child { fill: var(--panel); }
+.copied { font-size: 14px; color: var(--muted); }
+.copied:empty { display: none; }
+.offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }
 
 .device {
   display: flex;

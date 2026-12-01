@@ -112,7 +112,9 @@ impl SyncPayload {
 
     /// Takes what the playlist lists now. Order and hiding stay, and a new category goes last.
     pub fn adopt_categories(&mut self, id: &str, kind: ItemKind, names: Vec<String>) -> Result<(), String> {
-        sync_categories(self.section_mut(id, kind)?, names);
+        let section = self.section_mut(id, kind)?;
+        sync_categories(section, names);
+        hidden_last(section);
         Ok(())
     }
 
@@ -121,13 +123,35 @@ impl SyncPayload {
         let from = section.iter().position(|pref| pref.name == name).ok_or(NO_CATEGORY)?;
         let pref = section.remove(from);
         section.insert(to.min(section.len()), pref);
+        hidden_last(section);
         Ok(())
     }
 
+    /// Hides or shows a category. A category hidden goes to the bottom of the list (#94), and
+    /// one shown goes to the end of those still showing.
     pub fn set_category_hidden(&mut self, id: &str, kind: ItemKind, name: &str, hidden: bool) -> Result<(), String> {
         let section = self.section_mut(id, kind)?;
-        section.iter_mut().find(|pref| pref.name == name).ok_or(NO_CATEGORY)?.hidden = hidden;
+        let from = section.iter().position(|pref| pref.name == name).ok_or(NO_CATEGORY)?;
+        if section[from].hidden != hidden {
+            let mut pref = section.remove(from);
+            pref.hidden = hidden;
+            let to = if hidden { section.len() } else { section.iter().position(|pref| pref.hidden).unwrap_or(section.len()) };
+            section.insert(to, pref);
+        }
+        hidden_last(section);
         Ok(())
+    }
+
+    /// Puts every playlist's hidden categories after those showing, keeping each group's order.
+    /// True when anything moved, as for lists saved before hidden ones went to the bottom.
+    pub fn hidden_categories_last(&mut self) -> bool {
+        let mut moved = false;
+        for prefs in self.prefs.values_mut() {
+            for section in [&mut prefs.live_categories, &mut prefs.movie_categories, &mut prefs.series_categories] {
+                moved |= hidden_last(section);
+            }
+        }
+        moved
     }
 
     pub fn set_section_hidden(&mut self, id: &str, kind: ItemKind, hidden: bool) -> Result<(), String> {
@@ -237,6 +261,16 @@ pub fn selection_to_bottom(order: &[String], selected: &[String]) -> Vec<String>
     order
 }
 
+/// Moves a section's hidden categories after those showing, keeping each group's order (#94).
+/// True when anything moved.
+fn hidden_last(section: &mut [CategoryPref]) -> bool {
+    if section.windows(2).all(|pair| !pair[0].hidden || pair[1].hidden) {
+        return false;
+    }
+    section.sort_by_key(|pref| pref.hidden);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +312,31 @@ mod tests {
         let id = list.save_playlist(None, m3u("One", "http://x.invalid/a.m3u"), false).unwrap().id;
         list.adopt_categories(&id, ItemKind::Live, ["A", "B", "C"].map(String::from).to_vec()).unwrap();
         (list, id)
+    }
+
+    #[test]
+    fn hidden_categories_go_to_the_bottom() {
+        let (mut list, id) = with_categories();
+        list.adopt_categories(&id, ItemKind::Live, ["A", "B", "C", "D"].map(String::from).to_vec()).unwrap();
+        list.set_category_hidden(&id, ItemKind::Live, "A", true).unwrap();
+        assert_eq!(names(&list, &id), ["B", "C", "D", "A"]);
+        list.set_category_hidden(&id, ItemKind::Live, "B", true).unwrap();
+        assert_eq!(names(&list, &id), ["C", "D", "A", "B"], "each newly hidden goes last");
+        list.set_category_hidden(&id, ItemKind::Live, "B", false).unwrap();
+        assert_eq!(names(&list, &id), ["C", "D", "B", "A"], "shown again, it ends those showing");
+        list.move_category_to(&id, ItemKind::Live, "A", 0).unwrap();
+        assert_eq!(names(&list, &id), ["C", "D", "B", "A"], "a hidden one cannot rise above those showing");
+        list.move_category_to(&id, ItemKind::Live, "B", 0).unwrap();
+        assert_eq!(names(&list, &id), ["B", "C", "D", "A"]);
+    }
+
+    #[test]
+    fn lists_saved_before_put_hidden_categories_last() {
+        let (mut list, id) = with_categories();
+        list.prefs.get_mut(&id).unwrap().live_categories[0].hidden = true;
+        assert!(list.hidden_categories_last());
+        assert_eq!(names(&list, &id), ["B", "C", "A"]);
+        assert!(!list.hidden_categories_last(), "nothing left to move");
     }
 
     #[test]
@@ -334,8 +393,8 @@ mod tests {
         list.move_category_to(&id, ItemKind::Live, "B", 0).unwrap();
         list.set_category_hidden(&id, ItemKind::Live, "A", true).unwrap();
         list.adopt_categories(&id, ItemKind::Live, ["A", "B", "New"].map(String::from).to_vec()).unwrap();
-        assert_eq!(names(&list, &id), ["B", "A", "New"]);
-        assert!(list.categories(&id, ItemKind::Live)[1].hidden);
+        assert_eq!(names(&list, &id), ["B", "New", "A"], "a new category shows, above the hidden one (#94)");
+        assert!(list.categories(&id, ItemKind::Live)[2].hidden);
         list.set_section_hidden(&id, ItemKind::Live, true).unwrap();
         assert!(list.categories(&id, ItemKind::Live).iter().all(|pref| pref.hidden));
         assert!(list.set_category_hidden(&id, ItemKind::Live, "Nope", true).is_err());

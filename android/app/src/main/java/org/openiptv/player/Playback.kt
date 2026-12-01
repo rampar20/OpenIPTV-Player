@@ -303,6 +303,9 @@ internal class LiveStream(private val onIdle: () -> Unit = {}) {
     /** True while a failed stream is about to reconnect, so the screen need not report it yet. */
     fun recovering() = recovery?.gaveUp == false
 
+    /** Whether the live stream is playing now, for "Are you still watching?" (#95). */
+    fun playing() = player?.isPlaying == true
+
     /** Stops the stream, unless another screen has it or is about to. */
     fun release(owner: Any) {
         if (this.owner === owner && handing == null) {

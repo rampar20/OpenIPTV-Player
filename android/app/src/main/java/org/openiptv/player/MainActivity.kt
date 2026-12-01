@@ -84,11 +84,48 @@ class MainActivity : ComponentActivity() {
                         // Over every screen: the account's connections are all in use.
                         ConnectionsFullDialog()
                         ConnectionsNoticeDialog()
+                        // Over every screen: the Live TV preview played on with nothing pressed (#95).
+                        StillWatchingDialog()
                     }
                 }
             }
         }
     }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        StillWatching.touched()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        StillWatching.touched()
+        return super.dispatchTouchEvent(event)
+    }
+}
+
+/**
+ * "Are you still watching?" over the Live TV preview (#95): live TV played on for two and a
+ * half hours with nothing pressed. Without Yes within a minute, the app closes.
+ */
+@Composable
+private fun StillWatchingDialog() {
+    val context = LocalContext.current
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        (context as ComponentActivity).lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                if (!asking && context.openIptvApp().liveStream.playing() && StillWatching.due(context)) asking = true
+                delay(5_000)
+            }
+        }
+    }
+    if (asking) StillWatchingPrompt(
+        onYes = {
+            StillWatching.touched()
+            asking = false
+        },
+        onTimeUp = { Leaving.quit(context) },
+    )
 }
 
 /** Opens a playlist by id, for the launch check, which runs inside the opener itself. */
@@ -123,6 +160,9 @@ private fun Session.refreshLists() = browse.values.forEach { it.reload += 1 }
  * so a run of quick presses stops at Home.
  */
 private const val EXIT_GUARD_MS = 600L
+
+/** How often an open profile goes to the Sync Hub and comes back merged (#96). */
+private const val PROFILE_SYNC_MS = 30_000L
 
 /** The focus key of a section's tile on Home. */
 private fun homeTileKey(kind: Kind) = when (kind) {
@@ -278,6 +318,20 @@ private fun App(store: PlaylistStore) {
             if (synced == ProfileSynced.CHECK_HUB) syncKick++
         }
     }
+    // The open profile goes to the hub as soon as a favourite changes here, and every half
+    // minute anyway, which brings back what its other devices changed (#96). Before, it went only
+    // with a check, so another device could wait hours for a favourite.
+    LaunchedEffect(ProfileNudge.count) {
+        if (ProfileNudge.count > 0 && profile != null) syncProfile()
+    }
+    LaunchedEffect(Unit) {
+        (context as ComponentActivity).lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(PROFILE_SYNC_MS)
+                if (store.currentProfile() != null) syncProfile()
+            }
+        }
+    }
     LaunchedEffect(syncKick) {
         (context as ComponentActivity).lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var failures = 0u
@@ -414,7 +468,13 @@ private fun App(store: PlaylistStore) {
             justBackHome = false
         }
     }
+    // Back on Home asks before the app closes for good, on a TV (#95). Handlers declared later
+    // come first, so the guard below and Home's own, which ends a search, still have Back first.
+    var askQuit by remember { mutableStateOf(false) }
+    val tv = LocalForm.current == Form.Tv
+    BackHandler(enabled = tv && stack.size == 1 && !justBackHome && !askQuit) { askQuit = true }
     BackHandler(enabled = justBackHome && stack.size == 1) { ignoredBacks += 1 }
+    if (askQuit) QuitDialog(onQuit = { Leaving.quit(context) }, onStay = { askQuit = false })
 
     // Every top bar shows the open profile, and pressing it brings up the profile list.
     val badge = profile?.takeIf { !choosingProfile }?.let { open ->

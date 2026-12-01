@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -166,5 +167,18 @@ private fun ProfileTile(profile: ProfileInfo, modifier: Modifier, onClick: () ->
         }
         Spacer(Modifier.height(10.dp))
         Text(profile.name, color = TextColor, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * Tells the app that the open profile changed here, as a favourite added, so it goes to the Sync
+ * Hub at once rather than at the next check, and reaches the profile's other devices (#96).
+ */
+internal object ProfileNudge {
+    var count by mutableIntStateOf(0)
+        private set
+
+    fun changed() {
+        count += 1
     }
 }

@@ -148,11 +148,69 @@ function act(path, body) {
   });
 }
 
+/** The last try at copying the token, so its note outlasts the card redrawing each second. */
+let tokenCopied = { code: "", at: 0, done: false };
+
+/** Two overlapping sheets, the usual mark for copying. Drawn here, since the CSP allows no inline styles. */
+function copyIcon() {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [x, y] of [[3, 3], [8, 8]]) {
+    const sheet = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    for (const [key, value] of Object.entries({ x, y, width: 13, height: 13, rx: 2 })) sheet.setAttribute(key, value);
+    svg.append(sheet);
+  }
+  return svg;
+}
+
+/**
+ * Copies the access token's digits (#94). The page is usually plain HTTP on the network, where
+ * browsers give no clipboard API, so it falls back to selecting the digits and copying them.
+ */
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) { /* falls back below */ }
+  }
+  const area = h("textarea.offscreen", { readonly: "" });
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  let done = false;
+  try { done = document.execCommand("copy"); } catch (_) { done = false; }
+  area.remove();
+  return done;
+}
+
+function copyTokenButton(code) {
+  const recent = tokenCopied.code === code && Date.now() - tokenCopied.at < 2500;
+  const note = !recent ? "" : tokenCopied.done ? "Copied" : "Could not copy. Select the digits instead.";
+  return h("button.icon-button", {
+    type: "button",
+    id: "copy-token",
+    title: "Copy the access token",
+    "aria-label": "Copy the access token",
+    onclick: async () => {
+      const done = await copyText(code);
+      tokenCopied = { code, at: Date.now(), done };
+      const shown = document.getElementById("token-copied");
+      if (shown) shown.textContent = t(done ? "Copied" : "Could not copy. Select the digits instead.");
+      const button = document.getElementById("copy-token");
+      if (button) button.focus();
+    },
+  }, copyIcon(), h("span.copied", { id: "token-copied", role: "status" }, note));
+}
+
 function tokenCard(token, hub) {
   const where = hub.addresses.length ? hub.addresses.map((address) => `${address}:${hub.sync_port}`).join("   ") : tf("This computer's network address, port {sync_port}", { sync_port: hub.sync_port });
   const body = token
     ? [
-      h("div.token", { id: "token" }, `${token.code.slice(0, 4)} ${token.code.slice(4)}`),
+      h("div.token-row", null,
+        h("div.token", { id: "token" }, `${token.code.slice(0, 4)} ${token.code.slice(4)}`),
+        copyTokenButton(token.code)),
       h("p.muted", null, tf('Works for one device, then changes. Expires in {seconds}:{padStart}.', { seconds: Math.floor(token.seconds / 60), padStart: String(token.seconds % 60).padStart(2, "0") })),
       h("button", { type: "button", onclick: () => act("token", { open: false }) }, "Stop Pairing"),
     ]
@@ -541,11 +599,29 @@ function selectionBar() {
     h("button.small", { type: "button", onclick: () => { browsing.selected = []; drawCategories(); } }, "Clear Selection"));
 }
 
-function categoryRow(category, index, last) {
+/** A category's name, struck through while it is hidden (#94). */
+function categoryLabel(name, hidden) {
+  return hidden ? [h("s.struck", null, name), h("span.sr-only", null, " (hidden)")] : name;
+}
+
+/** A hidden category stays among the hidden ones at the bottom, so it moves only among them (#94). */
+function canStep(categories, index, by) {
+  const next = categories[index + by];
+  return Boolean(next) && next.hidden === categories[index].hidden;
+}
+
+/** A Hide or Show button: Show, for a hidden category, is red (#94). */
+function hideButtonTag(hidden) {
+  return hidden ? "button.small.show-hidden" : "button.small";
+}
+
+function categoryRow(category, index, categories) {
   const name = category.name;
+  const canUp = canStep(categories, index, -1);
+  const canDown = canStep(categories, index, 1);
   if (browsing.readOnly) {
     return h(`li.category${category.hidden ? ".off" : ""}`, null,
-      h("span.grow.name", null, name, category.hidden ? h("span.muted", null, " (hidden)") : null,
+      h("span.grow.name", null, categoryLabel(name, category.hidden),
         category.locked ? h("span.muted", null, " (locked)") : null));
   }
   const picked = browsing.selected.includes(name);
@@ -587,10 +663,10 @@ function categoryRow(category, index, last) {
     onchange: () => toggleSelected(name),
   }),
   h("span.handle", { "aria-hidden": "true" }, "\u2630"),
-  h("span.grow.name", null, name, category.hidden ? h("span.muted", null, " (hidden)") : null),
-  step("Top", 0, index > 0),
-  step("Up", index - 1, index > 0),
-  step("Down", index + 1, index < last),
+  h("span.grow.name", null, categoryLabel(name, category.hidden)),
+  step("Top", 0, canUp),
+  step("Up", index - 1, canUp),
+  step("Down", index + 1, canDown),
   browsing.view.parental ? h("button.small", {
     type: "button",
     "data-key": `lock:${name}`,
@@ -599,7 +675,7 @@ function categoryRow(category, index, last) {
       ? changeSelected(category.locked ? "unlock" : "lock", `lock:${name}`)
       : changeCategories("own/category/lock", { name, locked: !category.locked }, `lock:${name}`)),
   }, category.locked ? "Unlock" : "Lock") : null,
-  h("button.small", {
+  h(hideButtonTag(category.hidden), {
     type: "button",
     "data-key": `hide:${name}`,
     "aria-pressed": category.hidden ? "true" : "false",
@@ -616,7 +692,7 @@ function drawCategoryList(list) {
   const rows = categories
     .map((category, index) => [category, index])
     .filter(([category]) => !wanted || category.name.toLowerCase().includes(wanted))
-    .map(([category, index]) => categoryRow(category, index, categories.length - 1));
+    .map(([category, index]) => categoryRow(category, index, categories));
   list.replaceChildren(...rows);
 }
 
@@ -1030,9 +1106,9 @@ function mineCategoriesCard(playlist) {
     }, `${known.label} (${known.categories.length})`))),
     list.length === 0 ? h("p.muted", null, "None listed, or the hub has not read them yet.") : null,
     h("ul.categories", null, list.map((category, index) => h(`li.category${category.hidden ? ".off" : ""}`, null,
-      h("span.grow.name", null, category.name, category.hidden ? h("span.muted", null, " (hidden)") : null),
+      h("span.grow.name", null, categoryLabel(category.name, category.hidden)),
       stepButtons("category/move", { kind: current.kind, name: category.name }, index, list.length - 1),
-      h("button.small", { type: "button", onclick: () => changeMine("category/hide", { kind: current.kind, name: category.name, hidden: !category.hidden }) }, category.hidden ? "Show" : "Hide")))),
+      h(hideButtonTag(category.hidden), { type: "button", onclick: () => changeMine("category/hide", { kind: current.kind, name: category.name, hidden: !category.hidden }) }, category.hidden ? "Show" : "Hide")))),
     playlist.own ? h("button", { type: "button", onclick: () => changeMine("categories/hub", {}) }, "Use the Hub's Order") : null);
 }
 

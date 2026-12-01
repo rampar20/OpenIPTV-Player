@@ -94,6 +94,28 @@ class PlayerActivity : ComponentActivity() {
             upNext.postDelayed(this, 1_000)
         }
     }
+    /** "Are you still watching?", with Yes and how long before the app closes (#95). */
+    private lateinit var stillPanel: android.widget.LinearLayout
+    private lateinit var stillText: TextView
+    private lateinit var stillYes: android.widget.Button
+    private var stillSeconds = 0
+    private val stillTick = object : Runnable {
+        override fun run() {
+            if (stillSeconds <= 0) return Leaving.quit(this@PlayerActivity)
+            stillText.text = tf("OpenIPTV closes in {seconds} seconds.", "seconds" to stillSeconds)
+            stillSeconds -= 1
+            stillPanel.postDelayed(this, 1_000)
+        }
+    }
+    /** Looks each minute for live TV that has played on with nothing pressed. */
+    private val stillCheck = object : Runnable {
+        override fun run() {
+            val exo = player
+            val live = exo != null && (session?.item?.kind == Kind.LIVE || exo.isCurrentMediaItemLive || intent.getBooleanExtra(EXTRA_LIVE, false))
+            if (live && exo?.isPlaying == true && StillWatching.due(this@PlayerActivity)) showStillWatching()
+            view.postDelayed(this, STILL_CHECK_MS)
+        }
+    }
     private val hideSeekLabel = Runnable { seekLabel.visibility = TextView.GONE }
     /** The key this has acted on, so that letting go of it does not reach the controls as well. */
     private var transportKey: Int? = null
@@ -344,6 +366,32 @@ class PlayerActivity : ComponentActivity() {
             addView(liveSeekButton, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, (38 * density).toInt()).apply { topMargin = (10 * density).toInt() })
             visibility = android.view.View.GONE
         }
+        stillText = TextView(this).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        stillYes = button("Yes", true).apply { setOnClickListener { hideStillWatching() } }
+        stillPanel = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = rounded(0xE0101828.toInt())
+            val padding = (24 * density).toInt()
+            setPadding(padding, padding, padding, padding)
+            // Their own width: the button below must not decide how wide the words may be.
+            val wrap = { android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT) }
+            addView(TextView(context).apply {
+                text = tr("Are you still watching?")
+                setTextColor(android.graphics.Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, 0, 0, (6 * density).toInt())
+            }, wrap())
+            addView(stillText, wrap())
+            addView(stillYes, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, (44 * density).toInt()).apply { topMargin = (14 * density).toInt() })
+            visibility = android.view.View.GONE
+        }
         setContentView(
             FrameLayout(this).apply {
                 addView(view)
@@ -382,6 +430,7 @@ class PlayerActivity : ComponentActivity() {
                         setMargins(margin, 0, margin, margin)
                     },
                 )
+                addView(stillPanel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
                 addView(
                     seekLabel,
                     FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
@@ -416,6 +465,8 @@ class PlayerActivity : ComponentActivity() {
         }
         view.removeCallbacks(endingCheck)
         view.postDelayed(endingCheck, 1_000)
+        view.removeCallbacks(stillCheck)
+        view.postDelayed(stillCheck, STILL_CHECK_MS)
         player = exo.also { exo ->
                 view.player = exo
                 // Subtitles start off, even a track the video marks as its default. The
@@ -521,6 +572,15 @@ class PlayerActivity : ComponentActivity() {
      * this too once it is recorded; Right near the newest part goes back to live.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        StillWatching.touched()
+        // "Are you still watching?" has the keys to itself, Back included, which answers Yes.
+        if (stillPanel.visibility == android.view.View.VISIBLE) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP) hideStillWatching()
+                return true
+            }
+            return stillPanel.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+        }
         // Up next has the keys to itself: its buttons, and Back to leave.
         if (upNext.visibility == android.view.View.VISIBLE && event.keyCode != KeyEvent.KEYCODE_BACK) {
             // Any key stops the countdown, so the viewer can decide.
@@ -548,6 +608,28 @@ class PlayerActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        StillWatching.touched()
+        return super.dispatchTouchEvent(event)
+    }
+
+    /** Live TV played on with nothing pressed for two and a half hours: asks, and counts down (#95). */
+    private fun showStillWatching() {
+        if (stillPanel.visibility == android.view.View.VISIBLE) return
+        view.hideController()
+        stillSeconds = StillWatching.ANSWER_SECONDS
+        stillPanel.visibility = android.view.View.VISIBLE
+        stillYes.requestFocus()
+        stillTick.run()
+    }
+
+    private fun hideStillWatching() {
+        StillWatching.touched()
+        stillPanel.removeCallbacks(stillTick)
+        stillPanel.visibility = android.view.View.GONE
+        view.requestFocus()
     }
 
     /**
@@ -880,6 +962,9 @@ class PlayerActivity : ComponentActivity() {
         banner.removeCallbacks(commitNumber)
         upNext.removeCallbacks(tick)
         view.removeCallbacks(endingCheck)
+        view.removeCallbacks(stillCheck)
+        // Leaving the player answers for the viewer.
+        if (stillPanel.visibility == android.view.View.VISIBLE) hideStillWatching()
         typed = ""
         hideBanner.run()
         player?.let { saveViewing(it) }
@@ -939,6 +1024,8 @@ class PlayerActivity : ComponentActivity() {
         private const val UP_NEXT_SECONDS = 10
         /** Up next shows this long before an episode ends, or in its last tenth when shorter (#59). */
         private const val UP_NEXT_BEFORE_MS = 25_000L
+        /** How often the player looks for live TV left playing with nothing pressed (#95). */
+        private const val STILL_CHECK_MS = 5_000L
         // How long after the last digit a typed channel number is taken.
         private const val NUMBER_WAIT_MS = 1_500L
     }

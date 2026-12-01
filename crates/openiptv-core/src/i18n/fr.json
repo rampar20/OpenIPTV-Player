@@ -881,5 +881,15 @@
  "+ Add Sync Hub": "+ Ajouter un Sync Hub",
  "Edit Sync Hub": "Modifier le Sync Hub",
  "This is the PC running the Sync Hub. It stays while the hub runs there.": "C'est le PC qui fait tourner le Sync Hub. Il reste tant que le hub y tourne.",
- "The PC running this Sync Hub. Last seen {last_seen}.": "Le PC qui fait tourner ce Sync Hub. Vu pour la dernière fois {last_seen}."
+ "The PC running this Sync Hub. Last seen {last_seen}.": "Le PC qui fait tourner ce Sync Hub. Vu pour la dernière fois {last_seen}.",
+ "Are you sure you want to quit?": "Voulez-vous vraiment quitter ?",
+ "OpenIPTV closes completely, and starts from the beginning next time.": "OpenIPTV se ferme complètement et repartira du début la prochaine fois.",
+ "Quit": "Quitter",
+ "Are you still watching?": "Êtes-vous toujours là ?",
+ "OpenIPTV closes in {seconds} seconds.": "OpenIPTV se ferme dans {seconds} secondes.",
+ "Copied": "Copié",
+ "Copy the access token": "Copier le jeton d'accès",
+ "Could not copy. Select the digits instead.": "Copie impossible. Sélectionnez plutôt les chiffres.",
+ " (hidden)": " (masquée)",
+ " (locked)": " (verrouillée)"
 }

@@ -48,6 +48,8 @@ const SPLASH_MINIMUM: std::time::Duration = std::time::Duration::from_millis(120
 /// A panel that never answers should not keep the viewer from changing playlist.
 const SPLASH_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 const SPLASH_FADE_SECONDS: f32 = 0.3;
+/// How often the open profile goes to the Sync Hub and comes back merged, as on the TV (#96).
+const PROFILE_SYNC_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 const GUIDE_TIME_WIDTH: f32 = 150.0;
 /// A category's first channel waits this long, so going through categories opens no streams.
 const LIVE_PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
@@ -221,6 +223,9 @@ struct OpenIptvApp {
     sync_prompt: Option<core_sync::client::Offer>,
     /// The profile list's state, while the Sync Hub has profiles and none is chosen.
     profile_pick: ProfilePick,
+    /// When the open profile last went to the hub, and the favourites it carried, so a change
+    /// reaches the profile's other devices soon and theirs come back (#96).
+    profile_sent: (std::time::Instant, Vec<String>),
     /// The order's choices are showing beside Movies' and Series' list.
     choosing_order: bool,
     /// Movies' and Series' Genre choice, None for every genre (#78).
@@ -439,6 +444,7 @@ impl OpenIptvApp {
             sync_waiting: None,
             sync_prompt: None,
             profile_pick: ProfilePick::default(),
+            profile_sent: (std::time::Instant::now(), Vec::new()),
             choosing_order: false,
             genre: None,
             choosing_genre: false,
@@ -581,11 +587,25 @@ impl OpenIptvApp {
             }
             None => {}
         }
+        // The open profile goes to the hub when its favourites change, and every half minute
+        // anyway, which also brings what its other devices changed (#96).
+        if core_profiles::current(&self.persist).is_some()
+            && (self.profile_sent.0.elapsed() >= PROFILE_SYNC_EVERY || self.profile_sent.1 != self.persist.favorite_ids)
+        {
+            self.profile_sent = (std::time::Instant::now(), self.persist.favorite_ids.clone());
+            self.send_profile();
+        }
+        if core_profiles::current(&self.persist).is_some() {
+            // A window left alone draws no frames, so it wakes for the next one.
+            ctx.request_repaint_after(PROFILE_SYNC_EVERY.saturating_sub(self.profile_sent.0.elapsed()));
+        }
         if let Some((id, doc)) = self.sync.profile_answer() {
             let received = core_profiles::received(&mut self.persist, &id, doc);
             if received.changed {
                 self.favorites = self.persist.favorite_ids.iter().cloned().collect();
             }
+            // What arrived is not a change to send back.
+            self.profile_sent.1 = self.persist.favorite_ids.clone();
             // Back on the hub's category order, which comes with a fetch.
             if received.fetch {
                 self.sync.refresh_now();

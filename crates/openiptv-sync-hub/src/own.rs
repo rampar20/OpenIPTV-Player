@@ -250,10 +250,19 @@ pub fn act(hub: &Hub, path: &str, body: &Value, by: Option<&str>) -> Done {
             }
             Err(message) => Done::Refused(message),
         },
-        "categories" => match categories_view(hub, id) {
-            Ok(view) => Done::Answer(view),
-            Err(message) => Done::Refused(message),
-        },
+        "categories" => {
+            // A list saved before hidden categories went to the bottom (#94) is put in order once.
+            if hub.server.own_list().is_some_and(|mut list| list.hidden_categories_last()) {
+                let _ = hub.server.edit_own_list(|list| {
+                    list.hidden_categories_last();
+                    Ok(())
+                });
+            }
+            match categories_view(hub, id) {
+                Ok(view) => Done::Answer(view),
+                Err(message) => Done::Refused(message),
+            }
+        }
         "categories/read" => match read_categories(hub, id).and_then(|()| categories_view(hub, id)) {
             Ok(view) => Done::Answer(view),
             Err(message) => Done::Refused(message),

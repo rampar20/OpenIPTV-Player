@@ -1433,6 +1433,7 @@ private fun ChannelPanel(
             }
             MarkButton(if (favorite) "Unfavourite" else "Favourite", favorite, if (hasCatchUp || hasLock) Modifier else first, "Favorites") {
                 favorite = store.toggleFavorite(channel)
+                ProfileNudge.changed()
                 onListChanged()
             }
         }

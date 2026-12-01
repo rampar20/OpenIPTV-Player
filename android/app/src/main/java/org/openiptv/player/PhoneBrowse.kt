@@ -413,6 +413,7 @@ private fun PhoneLivePane(
             }
             MarkButton(if (favorite) "Unfavourite" else "Favourite", favorite, asset = "Favorites") {
                 favorite = store.toggleFavorite(previewed)
+                ProfileNudge.changed()
                 onListChanged()
             }
         }
