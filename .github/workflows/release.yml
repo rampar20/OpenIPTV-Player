@@ -1,0 +1,189 @@
+# Builds every release file on GitHub's own machines and publishes them to the version's GitHub
+# release, through scripts/package.sh, so nothing has to be built on a developer's computer.
+#
+# Starts when a version tag (v0.2.2-alpha) is pushed, or from the Actions tab's "Run workflow"
+# button on main. Either way it releases the version in Cargo.toml, with docs/releases/<version>.md
+# as its description, and running it again for the same version replaces the files. The button
+# can also build without publishing, to test the build.
+#
+# The APK is signed with the release key from two repository secrets, OPENIPTV_KEYSTORE_BASE64
+# (the .jks file in base64) and OPENIPTV_KEYSTORE_PASS. See docs/CI.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the release (untick to only build and test)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+# One release at a time; a second waits instead of racing to create the same release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      label: ${{ steps.version.outputs.label }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version, tag, and release notes
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          stage=$(sed -n 's/^pub const STAGE: &str = "\(.*\)";/\1/p' crates/openiptv-core/src/about.rs | tr '[:upper:]' '[:lower:]')
+          label="$version${stage:+-$stage}"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$label" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match Cargo.toml's version, v$label."
+            exit 1
+          fi
+          if [ ! -s "docs/releases/$version.md" ]; then
+            echo "::error::Write what was added, changed, or removed in docs/releases/$version.md first."
+            exit 1
+          fi
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          echo "Releasing $label"
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-windows-
+      - name: Installer and Sync Hub
+        run: scripts/package.sh --only windows,hub
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/OpenIPTV-${{ needs.check.outputs.label }}-*
+          if-no-files-found: error
+
+  linux:
+    needs: check
+    # The packages carry this machine's glibc, so it must not be newer than the Flatpak
+    # runtime's or the oldest distribution meant to run the .deb and AppImage.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries and packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev \
+            dpkg-dev fakeroot flatpak flatpak-builder \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+      - name: Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: release-linux-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-linux-
+      - name: .deb, AppImage, Flatpak, and Sync Hub
+        run: scripts/package.sh --only deb,appimage,flatpak,hub
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/OpenIPTV-${{ needs.check.outputs.label }}-*
+          if-no-files-found: error
+
+  android:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: The release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.OPENIPTV_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.OPENIPTV_KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::Add the OPENIPTV_KEYSTORE_BASE64 and OPENIPTV_KEYSTORE_PASS secrets (docs/CI.md)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/openiptv-release.jks"
+          echo "OPENIPTV_KEYSTORE=$RUNNER_TEMP/openiptv-release.jks" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Android SDK and NDK
+        run: |
+          export ANDROID_HOME="$HOME/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSfLo /tmp/tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+          unzip -q /tmp/tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37.0" \
+            "build-tools;37.0.0" "ndk;30.0.16248370" >/dev/null
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+      - name: Rust for Android
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo install cargo-ndk --locked
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.gradle/caches
+            target
+          key: release-android-${{ hashFiles('Cargo.lock', 'android/**/*.kts') }}
+          restore-keys: release-android-
+      - name: Signed APK
+        env:
+          OPENIPTV_KEYSTORE_PASS: ${{ secrets.OPENIPTV_KEYSTORE_PASS }}
+        run: scripts/package.sh --only apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/OpenIPTV-${{ needs.check.outputs.label }}-*
+          if-no-files-found: error
+
+  publish:
+    needs: [check, windows, linux, android]
+    # A tag always publishes; the button publishes unless its box was unticked.
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENIPTV_GITHUB_REPO: ${{ github.repository }}
+        run: scripts/package.sh --no-build --publish

@@ -7,6 +7,10 @@
 #   scripts/package.sh --publish --notes notes.md
 #                                       and use that file as the release's description, in
 #                                       place of docs/releases/<version>.md
+#   scripts/package.sh --no-build --publish
+#                                       publish this version's files already in dist/, as
+#                                       .github/workflows/release.yml does with what each
+#                                       of GitHub's machines built
 #
 # On Windows (run it in Git Bash) that means the installer, the APK, and the Sync Hub. On Linux
 # it means the .deb, AppImage, Flatpak, APK, and Sync Hub. Publishing from each computer fills the
@@ -42,11 +46,13 @@ case "$(uname -s)" in
     *) windows=no; formats=deb,appimage,flatpak,apk,hub ;;
 esac
 publish=no
+build=yes
 notes=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) formats=$2; shift 2 ;;
         --publish) publish=yes; shift ;;
+        --no-build) build=no; formats=""; shift ;;
         --notes) notes=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); shift 2 ;;
         *) sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit 2 ;;
     esac
@@ -194,6 +200,11 @@ EOF
 }
 
 linux_formats=()
+if [ "$build" = no ]; then
+    for file in "$dist"/OpenIPTV-"$label"-*; do
+        [ -f "$file" ] && built+=("$file")
+    done
+fi
 for format in ${formats//,/ }; do
     case "$format" in
         windows) build_windows ;;
