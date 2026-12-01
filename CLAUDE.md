@@ -49,7 +49,7 @@ Android builds need the SDK, NDK `30.0.16248370`, `cargo-ndk`, and the Rust targ
 
 ## Testing
 
-`.gitea/workflows/ci.yml` (#31) runs clippy with warnings as errors, the workspace tests, a release desktop build checked for dev-mcp code, and the Android debug build, but only on pushes to Gitea, which no longer happen (from 0.2.1), so no CI runs now: run those checks yourself before publishing. Keep clippy clean: `cargo clippy --workspace --all-targets -- -D warnings`, with `clippy.toml` allowing up to 12 arguments. Formatting is not checked.
+GitHub Actions (`.github/workflows/ci.yml`, #31, moved from Gitea Actions after 0.2.1) runs clippy with warnings as errors, the workspace tests, a release desktop build checked for dev-mcp code, and the Android debug build on every push, on GitHub's own runners (docs/CI.md). Keep clippy clean: `cargo clippy --workspace --all-targets -- -D warnings`, with `clippy.toml` allowing up to 12 arguments. Formatting is not checked.
 
 Do not stop at unit tests. Run the app and check the behavior.
 

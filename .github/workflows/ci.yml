@@ -1,11 +1,16 @@
 # Checks every push and pull request: the Rust workspace (clippy, tests, and a release desktop
-# build without the dev-mcp testing code) and the Android TV app's build. It needs a runner with
-# the ubuntu-latest label; see docs/CI.md for setting one up beside the Sync Hub.
+# build without the dev-mcp testing code) and the Android TV app's build, on GitHub's own runners.
+# See docs/CI.md.
 name: CI
 
 on:
   push:
   pull_request:
+
+# A newer push to the same branch replaces a run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
