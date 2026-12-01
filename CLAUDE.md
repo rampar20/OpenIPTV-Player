@@ -22,7 +22,7 @@ The number is in the workspace `Cargo.toml`, which versions the desktop, the And
 
 Published APKs are signed with the release key (0.1.29 on, #22) at `~/OpenIPTV-keys/openiptv-release.jks`, outside the repository, alias `openiptv`, made by `scripts/release-key.ps1 new`. Its password is in Windows Credential Manager as "OpenIPTV release key" (`release-key.ps1 get`), or on Linux in `~/OpenIPTV-keys/keystore-pass`; `package.sh` finds both. Never commit the key or its password, and keep a copy of that folder off this PC. Debug builds from Gradle still use the debug key, so one cannot install over a published APK without uninstalling first. Builds before 0.1.29 were debug-signed, so each device uninstalls once to move to the release key.
 
-`scripts/package.sh` builds into `dist/`, named `OpenIPTV-<version>-<stage>-<platform>`: the Windows installer, APK (`-android.apk` from 0.1.45, #51; `-androidtv.apk` before, which hubs still take from older releases), and Sync Hub on Windows (in Git Bash), and the `.deb`, AppImage, Flatpak, APK, and Sync Hub on Linux. With `--publish` it tags the commit if needed and adds the files to that version's Gitea release, so each computer publishes what it can build from the same commit, then makes the same release on GitHub (`publish_github`, through `gh`, `OPENIPTV_GITHUB_REPO`) at the public repository's newest commit, once that repository's `Cargo.toml` has this version. The public repository (0.2.0 on) has its own history: a copy of the tree from `git archive`, scrubbed of the home network, devices' addresses, providers, and the hub's test account, then committed with the GitHub no-reply address and pushed before publishing. The scrub's rules stay outside the repository. The release's description is `docs/releases/<version>.md`, or `--notes file.md`, and publishing refuses to run without one.
+`scripts/package.sh` builds into `dist/`, named `OpenIPTV-<version>-<stage>-<platform>`: the Windows installer, APK (`-android.apk` from 0.1.45, #51; `-androidtv.apk` before, which hubs still take from older releases), and Sync Hub on Windows (in Git Bash), and the `.deb`, AppImage, Flatpak, APK, and Sync Hub on Linux. With `--publish` it adds the files to that version's GitHub release (`publish_release`, through `gh`, `OPENIPTV_GITHUB_REPO`), creating the release and its tag at `main` the first time, once `main`'s `Cargo.toml` has this version, so each computer publishes what it can build from the same commit. Releases and code go to GitHub only; Gitea is used for issues alone (from 0.2.1), so never push, tag, or publish there. The repository is public, so commits keep out the home network, devices' addresses, providers, and the hub's test account, and use the GitHub no-reply address. The release's description is `docs/releases/<version>.md`, or `--notes file.md`, and publishing refuses to run without one.
  Each platform lists its own libraries in its crate's `about_licences.md`, so update that when a dependency changes.
 
 ## Layout
@@ -49,7 +49,7 @@ Android builds need the SDK, NDK `30.0.16248370`, `cargo-ndk`, and the Rust targ
 
 ## Testing
 
-Gitea Actions (`.gitea/workflows/ci.yml`, #31) runs clippy with warnings as errors, the workspace tests, a release desktop build checked for dev-mcp code, and the Android debug build on every push, once a runner is registered (`ci/runner/docker-compose.yml`, docs/CI.md). Keep clippy clean: `cargo clippy --workspace --all-targets -- -D warnings`, with `clippy.toml` allowing up to 12 arguments. Formatting is not checked.
+`.gitea/workflows/ci.yml` (#31) runs clippy with warnings as errors, the workspace tests, a release desktop build checked for dev-mcp code, and the Android debug build, but only on pushes to Gitea, which no longer happen (from 0.2.1), so no CI runs now: run those checks yourself before publishing. Keep clippy clean: `cargo clippy --workspace --all-targets -- -D warnings`, with `clippy.toml` allowing up to 12 arguments. Formatting is not checked.
 
 Do not stop at unit tests. Run the app and check the behavior.
 
@@ -291,9 +291,9 @@ One APK serves every Android device (0.1.36). `Device.kt` decides the `Form` onc
 
 ## Working with the user
 
-- Every build goes to that version's Gitea release with `scripts/package.sh --publish`, which needs `docs/releases/<version>.md`: what was added, changed, or removed, for someone installing it.
+- Every build goes to that version's GitHub release with `scripts/package.sh --publish`, which needs `docs/releases/<version>.md`: what was added, changed, or removed, for someone installing it.
 - Reproduce a problem before changing code, and report what was verified and what was not.
-- Commit and push to `origin` (private Gitea) after each issue, unless told otherwise.
+- Commit and push to GitHub after each issue, unless told otherwise. Gitea is for issues only: read and update them there (`scripts/issues.sh` reads them), and never push, tag, or publish to it.
 - The default test playlist is the public iptv-org list. It has dead links, and many of its "movies" are live streams. Dead links there are not bugs.
 - Never paste tokens or passwords into chat, commits, or files in the repo.
 
