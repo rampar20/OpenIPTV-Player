@@ -91,8 +91,10 @@ build_windows() {
             || { echo "Checksum mismatch for $nsis_url" >&2; rm -f "$work/tools/nsis.zip"; failed+=(windows); return; }
         unzip -q -o "$work/tools/nsis.zip" -d "$work/tools"
     fi
-    icon=$(ls -t "$target"/release/build/openiptv-desktop-*/out/openiptv.ico | head -1) \
-        || { echo "No icon from build.rs under $target/release/build." >&2; failed+=(windows); return; }
+    # The newest icon build.rs wrote: build/openiptv-desktop-<hash>/out before Rust 1.100,
+    # build/openiptv-desktop/<hash>/out after.
+    icon=$(find "$target/release/build" -path '*openiptv-desktop*' -name openiptv.ico -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
+    [ -n "$icon" ] || { echo "No icon from build.rs under $target/release/build." >&2; failed+=(windows); return; }
     MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$tools/makensis.exe" -V2 \
         "-DLABEL=$label" "-DNUMBER=$version" \
         "-DEXE=$(cygpath -w "$exe")" "-DICON=$(cygpath -w "$icon")" \
