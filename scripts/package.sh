@@ -63,6 +63,7 @@ built=()
 failed=()
 
 no_dev_code() { # CLAUDE.md: the dev-mcp feature must never ship.
+    [ -f "$1" ] || { echo "No $1: the build did not make it." >&2; exit 1; }
     if grep -aqE 'dev MCP server|OPENIPTV_MCP_PORT' "$1"; then
         echo "$1 contains dev-mcp code. Build it without that feature." >&2
         exit 1
@@ -79,7 +80,8 @@ build_windows() {
     local out="$dist/OpenIPTV-$label-windows-x64-setup.exe"
     # A static C runtime, because a clean PC may not have the Visual C++ one. In its own
     # folder, because these flags would otherwise rebuild everything each time they change.
-    (cd "$root" && RUSTFLAGS="-C target-feature=+crt-static" CARGO_TARGET_DIR="$target" cargo build --release -p openiptv-desktop)
+    # cargo is a Windows program, so it is given the folder as Windows writes it.
+    (cd "$root" && RUSTFLAGS="-C target-feature=+crt-static" CARGO_TARGET_DIR="$(cygpath -w "$target")" cargo build --release -p openiptv-desktop)
     exe="$target/release/openiptv.exe"
     no_dev_code "$exe"
     if [ ! -x "$tools/makensis.exe" ]; then
@@ -89,7 +91,8 @@ build_windows() {
             || { echo "Checksum mismatch for $nsis_url" >&2; rm -f "$work/tools/nsis.zip"; failed+=(windows); return; }
         unzip -q -o "$work/tools/nsis.zip" -d "$work/tools"
     fi
-    icon=$(ls -t "$target"/release/build/openiptv-desktop-*/out/openiptv.ico | head -1)
+    icon=$(ls -t "$target"/release/build/openiptv-desktop-*/out/openiptv.ico | head -1) \
+        || { echo "No icon from build.rs under $target/release/build." >&2; failed+=(windows); return; }
     MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$tools/makensis.exe" -V2 \
         "-DLABEL=$label" "-DNUMBER=$version" \
         "-DEXE=$(cygpath -w "$exe")" "-DICON=$(cygpath -w "$icon")" \
