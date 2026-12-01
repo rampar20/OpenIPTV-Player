@@ -1783,10 +1783,8 @@ impl OpenIptvApp {
         }
         // Offered too late to show, as after seeking to the end, with Auto Play Next on.
         let offered = self.up_next_offered.as_deref() == Some(play.watch_id.as_str());
-        if !offered && !self.up_next_declined && self.persist.auto_play_next && self.offer_up_next(true) {
-            return false;
-        }
-        true
+        let offer_now = !offered && !self.up_next_declined && self.persist.auto_play_next;
+        !(offer_now && self.offer_up_next(true))
     }
 
     /// Shows Up next in the player for the episode after the one playing, when it was played
