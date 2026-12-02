@@ -328,41 +328,7 @@ fn load(state: &mut Persisted, doc: &ProfileDoc) -> bool {
     let mut follow_hub = false;
     for id in hub_playlists(state) {
         let profile = doc.playlists.get(&id).cloned().unwrap_or_default();
-        let mut data = data_of(state, &id);
-        data.favorite_ids = profile.favorites.value.clone();
-        let mut history: Vec<WatchEntry> = profile
-            .history
-            .values()
-            .filter_map(|entry| {
-                let mut watched = entry.value.clone()?;
-                watched.updated_at = entry.at;
-                Some(watched)
-            })
-            .collect();
-        history.sort_by_key(|entry| entry.updated_at);
-        data.watch_history = history;
-        data.saved_items = profile.items.values().cloned().collect();
-        let was_own = own_categories(state, &id);
-        match profile.categories.value {
-            Some(own) => {
-                data.live_categories = own.live;
-                data.movie_categories = own.movie;
-                data.series_categories = own.series;
-                if let Some(client) = state.sync.client.as_mut() {
-                    if !client.own_categories.contains(&id) {
-                        client.own_categories.push(id.clone());
-                    }
-                }
-            }
-            None if was_own => {
-                if let Some(client) = state.sync.client.as_mut() {
-                    client.own_categories.retain(|own| *own != id);
-                }
-                follow_hub = true;
-            }
-            None => {}
-        }
-        set_data(state, &id, data);
+        follow_hub |= load_playlist(state, &id, profile);
     }
     if follow_hub {
         if let Some(client) = state.sync.client.as_mut() {
@@ -370,6 +336,76 @@ fn load(state: &mut Persisted, doc: &ProfileDoc) -> bool {
         }
     }
     follow_hub
+}
+
+/// Puts one playlist's part of a profile into the settings. True when it went back to the
+/// hub's category order.
+fn load_playlist(state: &mut Persisted, id: &str, profile: PlaylistDoc) -> bool {
+    let id = id.to_string();
+    let mut follow_hub = false;
+    let mut data = data_of(state, &id);
+    data.favorite_ids = profile.favorites.value.clone();
+    let mut history: Vec<WatchEntry> = profile
+        .history
+        .values()
+        .filter_map(|entry| {
+            let mut watched = entry.value.clone()?;
+            watched.updated_at = entry.at;
+            Some(watched)
+        })
+        .collect();
+    history.sort_by_key(|entry| entry.updated_at);
+    data.watch_history = history;
+    data.saved_items = profile.items.values().cloned().collect();
+    let was_own = own_categories(state, &id);
+    match profile.categories.value {
+        Some(own) => {
+            data.live_categories = own.live;
+            data.movie_categories = own.movie;
+            data.series_categories = own.series;
+            if let Some(client) = state.sync.client.as_mut() {
+                if !client.own_categories.contains(&id) {
+                    client.own_categories.push(id.clone());
+                }
+            }
+        }
+        None if was_own => {
+            if let Some(client) = state.sync.client.as_mut() {
+                client.own_categories.retain(|own| *own != id);
+            }
+            follow_hub = true;
+        }
+        None => {}
+    }
+    set_data(state, &id, data);
+    follow_hub
+}
+
+/// The hub's playlists that just reached this device (`ids`), or came back after the hub left
+/// them out for a while, take the open profile's data for them (#102). They arrive empty, and
+/// the next sync would otherwise take that as the viewer clearing their favourites and progress,
+/// and wipe the profile's copy on the hub. True when the settings changed.
+pub fn arrived(state: &mut Persisted, ids: &[String]) -> bool {
+    let Some(open) = state.sync.profiles.loaded.clone() else {
+        return false;
+    };
+    let Some(doc) = state.sync.profiles.docs.get(&open).cloned() else {
+        return false;
+    };
+    let mut changed = false;
+    let mut follow_hub = false;
+    for id in ids {
+        if let Some(profile) = doc.playlists.get(id) {
+            follow_hub |= load_playlist(state, id, profile.clone());
+            changed = true;
+        }
+    }
+    if follow_hub {
+        if let Some(client) = state.sync.client.as_mut() {
+            client.revision.clear();
+        }
+    }
+    changed
 }
 
 /// Puts what is open now away, into its profile's copy or the device's own.

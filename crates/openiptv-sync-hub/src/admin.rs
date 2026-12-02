@@ -19,6 +19,8 @@ const STYLE: &str = include_str!("../www/admin.css");
 const ICON: &str = include_str!("../../../assets/home_icons/OpenIPTV_icon.svg");
 /// Where the page sends an M3U file. Only this may be large, and only once logged in.
 pub const UPLOAD_PATH: &str = "/api/own/playlist/upload";
+/// Where the page sends a backup to restore (#102). Large too, and only for an admin.
+pub const RESTORE_PATH: &str = "/api/backup/restore";
 
 pub fn route(stream: &mut TcpStream, hub: &Hub, request: &Request) {
     // Devices, which may reach the hub only through this port, as behind a reverse proxy.
@@ -134,6 +136,23 @@ fn api(stream: &mut TcpStream, hub: &Hub, request: &Request, path: &str) {
         return answer_own(stream, hub, people::admin(hub, path, &body));
     }
     match (request.method.as_str(), path) {
+        // A backup of everything the hub keeps, downloaded at once (#102). Only an admin gets
+        // here: a member's `member_may` refuses both.
+        ("GET", "backup") => {
+            return match crate::backup::make(hub, &hub.data) {
+                Ok(bytes) => {
+                    let name = crate::backup::file_name(chrono::Local::now());
+                    write_reply(stream, 200, "application/gzip", &format!("Content-Disposition: attachment; filename=\"{name}\"\r\nCache-Control: no-store\r\n"), &bytes)
+                }
+                Err(err) => respond(stream, 500, &json!({ "error": format!("Could not make the backup: {err}") })),
+            };
+        }
+        ("POST", "backup/restore") => {
+            return match crate::backup::read(&request.body).and_then(|unpacked| crate::backup::restore(hub, &hub.data, unpacked)) {
+                Ok(()) => respond(stream, 200, &json!({ "ok": true })),
+                Err(err) => respond(stream, 400, &json!({ "error": err })),
+            };
+        }
         ("GET", "status") => {}
         ("POST", "token") => {
             if body.get("open").and_then(Value::as_bool).unwrap_or(false) {

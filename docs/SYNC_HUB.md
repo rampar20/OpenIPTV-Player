@@ -169,11 +169,20 @@ Every hub has profiles, the one in the desktop app too since 0.1.56.
 
 A phone signs in instead of pairing with an access token (0.1.39): Settings, Sync, Use Sync Hub, then the hub's address, a username, and a password.
 
-- **The address** is the hub's name behind a reverse proxy, such as `hub.example.com` (HTTPS unless `http://` is typed), or its address at home, such as `192.168.1.20:8080`. A home address with no port uses the sync port, 47810. Both of the hub's ports answer phones, so a reverse proxy needs to forward only the admin port. A hub found on the network fills in its address.
+- **The address** is the hub's name behind a reverse proxy, such as `hub.example.com` (HTTPS unless `http://` is typed), or its address at home, such as `192.168.1.20:8080`. A home address with no port uses the sync port, 47810. A web address needs no port (0.2.4, #99), since the reverse proxy decides it, and TVs and desktops pairing with a token hide the Port box once one is typed. Both of the hub's ports answer phones, so a reverse proxy needs to forward only the admin port. A hub found on the network fills in its address.
 - **With profiles on,** the username and password are a profile's, as for its own page here. The phone is then always that profile: it never shows the profile list, its PIN is not asked, and it gets that profile's playlists, favourites, watch progress, and category order. Its profile button does nothing.
 - **The admin's login** also signs a phone in, as a plain device, like a TV paired with a token: with profiles on, it shows the profile list.
 - **The password never crosses the network.** The phone asks for the setting of the login's Argon2 hash, works the hash out itself, and both sides run the same SPAKE2 exchange as a token on it. A wrong password and an unknown name fail alike, and a name stops working for 15 minutes after 10 wrong tries.
+- **One profile only (0.2.4, #101):** a phone signed in as a profile stays that profile. Its profile circle does nothing, and its menu has no Profile Menu.
 - **Signing out:** choosing Standalone signs the phone out. Removing the profile, or the phone under Sync clients, signs it out too, and it says so at its next check. The admin page shows who each phone signed in as.
+
+### Device names
+
+A TV or phone tells the hub its device name (0.2.4, #100), as set in Android's settings (Settings, Device Preferences, About, Device name on a TV), and the model only when it has none. It says so when pairing and again at each check, so renaming the device renames it on the admin page. A desktop uses the computer's name.
+
+### Backing up and restoring
+
+The admin page's Backup card (0.2.4, #102, the admin and admin profiles only) has **Back Up and Download**, which downloads `openiptv-sync-hub-backup-<date>_<time>.tar.gz` straight away, and **Restore from a Backup**, which takes such a file and, after asking, replaces everything the hub holds with it. Nothing is kept on the hub, and there is no schedule. A backup holds `hub.json` (the list, devices, profiles with their favourites and progress), `admin.txt`, Watch's `watch-admin.json`, and uploaded M3U files. App updates, recordings, and caches are left out, since the hub fetches them again. Restoring logs everyone out of the page, and devices paired to the backed-up hub carry on, since the hub's id and their keys come back with it. A backup from a newer hub is refused.
 
 ### App updates
 
@@ -342,6 +351,8 @@ On the admin port. A session cookie, `HttpOnly` and `SameSite=Strict`, protects 
 | `POST /api/profiles/save` | `{id?, name, password?, pin?, clear_pin?, picture?, clear_picture?, hide_locked?}`. `hide_locked` true hides locked content while the profile is open. A new profile needs a password. A blank one keeps the saved one. `picture` is a JPEG or PNG in base64, at most 12 KB decoded. `playlists`, the ids this profile may have; the rest leave it out |
 | `GET /api/picture/<id>` | A profile's picture, for anyone logged in. The page adds the picture's version from the status, so it is cached |
 | `POST /api/profiles/remove` | `{id}`. Not the last one while profiles are on |
+| `GET /api/backup` | The backup, as `application/gzip`, named with the date and time. Admin only |
+| `POST /api/backup/restore` | The backup as the body (up to 512 MB unpacked). Replaces everything and ends every session. Admin only |
 
 A profile's session reaches only these, each answering with the profile's page:
 

@@ -93,6 +93,10 @@ pub struct SyncClientState {
     /// with an access token, or signed in with the admin's login.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub profile: String,
+    /// The name this device last gave the hub, at pairing or since (#100). Empty for a link from
+    /// before it was kept, which tells the hub its name at the next check.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

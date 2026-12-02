@@ -137,4 +137,4 @@ docker compose pull
 docker compose up -d
 ```
 
-In Portainer, open the container and press **Recreate** with **Re-pull image** on. Everything the hub keeps stays in the volume.
+In Portainer, open the container and press **Recreate** with **Re-pull image** on. Everything the hub keeps stays in the volume. Before updating, the admin page's **Back Up and Download** saves a copy of it, which **Restore from a Backup** puts back.

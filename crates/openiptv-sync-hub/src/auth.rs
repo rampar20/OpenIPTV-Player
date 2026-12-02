@@ -63,6 +63,8 @@ impl Sessions {
 
 pub struct Auth {
     path: PathBuf,
+    /// The login came from outside (`OPENIPTV_ADMIN_PASSWORD`), so `admin.txt` is not used.
+    given: bool,
     /// None until the login is chosen.
     admin: Mutex<Option<Admin>>,
     /// Only while there is no login. It is printed once, and a restart makes another.
@@ -121,9 +123,21 @@ impl Auth {
     pub fn open(data: &Path, given: Option<(String, String)>) -> Self {
         let path = data.join("admin.txt");
         let given = given.and_then(|(username, password)| Some(Admin { username: username.trim().to_string(), hash: hash_password(&password)? }));
+        let from_outside = given.is_some();
         let admin = given.or_else(|| read_admin(&path));
         let setup_token = admin.is_none().then(|| Uuid::new_v4().simple().to_string());
-        Self { path, admin: Mutex::new(admin), setup_token, sessions: Mutex::default() }
+        Self { path, given: from_outside, admin: Mutex::new(admin), setup_token, sessions: Mutex::default() }
+    }
+
+    /// After a restore (#102): the login is read again, unless it comes from outside, and
+    /// everyone logs in again, since the backup may have other logins.
+    pub fn reload(&self) {
+        if !self.given {
+            if let Some(admin) = read_admin(&self.path) {
+                *self.admin.lock().expect("login") = Some(admin);
+            }
+        }
+        self.sessions.lock().expect("sessions").until.clear();
     }
 
     /// What the log has to show, while there is no login.

@@ -183,6 +183,20 @@ pub fn hub_moved(state: &mut Persisted, host: &str, port: u16) -> bool {
     true
 }
 
+/// The name to tell the hub, when it is not the one this device last gave it (#100).
+pub fn name_to_tell(state: &Persisted, name: &str) -> Option<String> {
+    let name = name.trim();
+    let client = state.sync.following()?;
+    (!name.is_empty() && client.name != name).then(|| name.to_string())
+}
+
+/// The hub has this device's new name.
+pub fn told_name(state: &mut Persisted, name: &str) {
+    if let Some(client) = state.sync.client.as_mut() {
+        client.name = name.trim().to_string();
+    }
+}
+
 /// The hub answered, so what it sends is read-only here again.
 pub fn server_available(state: &mut Persisted) {
     if let Some(client) = &mut state.sync.client {
@@ -267,7 +281,14 @@ pub fn apply_fetched(state: &mut Persisted, offer: &Offer) -> bool {
     if let Some(client) = &mut state.sync.client {
         follow(client, offer);
     }
-    profiles_changed || changed
+    let arrived = profiles::arrived(state, &newly_synced(state, &previous));
+    profiles_changed || changed || arrived
+}
+
+/// The hub's playlists this device follows now that it did not before.
+fn newly_synced(state: &Persisted, previous: &[String]) -> Vec<String> {
+    let now = state.sync.client.as_ref().map(|client| client.synced_ids.clone()).unwrap_or_default();
+    now.into_iter().filter(|id| !previous.contains(id)).collect()
 }
 
 /// The viewer accepted a new list, so it replaces this device's settings, including any
@@ -282,11 +303,13 @@ pub fn accept_list(state: &mut Persisted, offer: &Offer) {
     if let Some(client) = &mut state.sync.client {
         client.own_categories.clear();
     }
+    let previous = state.sync.client.as_ref().map(|client| client.synced_ids.clone()).unwrap_or_default();
     profiles::heard(state, offer.profiles.clone());
     offer.payload.apply_to(state, &local);
     if let Some(client) = &mut state.sync.client {
         follow(client, offer);
     }
+    profiles::arrived(state, &newly_synced(state, &previous));
 }
 
 /// `GET /v1/info`, which needs no pairing.
@@ -624,6 +647,44 @@ mod tests {
         };
         assert!(apply_fetched(&mut client, &first));
         client
+    }
+
+    /// A hub playlist that leaves a device for a while, and comes back, brings the open
+    /// profile's favourites and progress back with it (#102). It came back empty, which the next
+    /// profile sync took as the viewer clearing everything, and the hub's copy was wiped.
+    #[test]
+    fn a_playlist_coming_back_brings_the_open_profiles_data_and_wipes_nothing() {
+        use crate::settings::{SavedItem, WatchEntry, WatchKind};
+        let mut tv = following("a");
+        let list = vec![profiles::ProfileSummary { id: "ann".into(), name: "Ann".into(), ..Default::default() }];
+        profiles::heard(&mut tv, Some(list.clone()));
+        assert_eq!(profiles::pick(&mut tv, "ann", ""), profiles::PickOutcome::Opened);
+        tv.switch_playlist_data("x");
+        tv.toggle_favorite(SavedItem { id: "film".into(), title: "Film".into(), group: "G".into(), kind: ItemKind::Movie, poster: None, media: String::new() });
+        tv.upsert_watch(WatchEntry { id: "film".into(), title: "Film".into(), kind: WatchKind::Movie, parent_id: String::new(), poster: None, completed: false, position_secs: 30.0, duration_secs: 100.0, updated_at: 0 });
+        let hub = profiles::merge(&profiles::ProfileDoc::default(), &profiles::outgoing(&mut tv).unwrap().doc, crate::settings::now_ms());
+        profiles::received(&mut tv, "ann", hub.clone());
+
+        // The hub's list leaves x out for a while, then has it again.
+        let mut without = server_state();
+        without.remove_playlist("x");
+        let mut gone = offer_of("a", &without);
+        gone.revision = "r2".into();
+        gone.profiles = Some(list.clone());
+        apply_fetched(&mut tv, &gone);
+        assert!(!tv.playlists.iter().any(|playlist| playlist.id == "x"));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let mut back = offer("a");
+        back.revision = "r3".into();
+        back.profiles = Some(list);
+        apply_fetched(&mut tv, &back);
+
+        let hub = profiles::merge(&hub, &profiles::outgoing(&mut tv).unwrap().doc, crate::settings::now_ms());
+        assert_eq!(hub.playlists["x"].favorites.value, vec!["film"], "the hub's copy keeps the favourite");
+        assert!(hub.playlists["x"].history["film"].value.is_some(), "and the progress");
+        tv.switch_playlist_data("x");
+        assert_eq!(tv.favorite_ids, vec!["film"], "and both are back here");
+        assert_eq!(tv.watch_history.len(), 1);
     }
 
     #[test]

@@ -349,6 +349,9 @@ private fun App(store: PlaylistStore) {
                     syncProfile()
                     // And whether the hub has a newer build of this app.
                     Updates.offer = withContext(Dispatchers.IO) { store.appUpdate() }
+                    // And this device's own name, once it differs from what the hub has (#100).
+                    val name = context.deviceName()
+                    withContext(Dispatchers.IO) { store.syncTellName(name) }
                 }
                 choosingProfile = store.needsProfile()
                 // A new picture or name for the open profile comes with the check.
@@ -476,17 +479,18 @@ private fun App(store: PlaylistStore) {
     BackHandler(enabled = justBackHome && stack.size == 1) { ignoredBacks += 1 }
     if (askQuit) QuitDialog(onQuit = { Leaving.quit(context) }, onStay = { askQuit = false })
 
-    // Every top bar shows the open profile, and pressing it brings up the profile list.
+    // Every top bar shows the open profile, and pressing it brings up the profile list. A
+    // device signed in as its profile has no other to open, so its circle only shows who (#101).
+    val signedIn = remember(profile, syncApplied) { store.syncStatus().signedInAs.isNotEmpty() }
     val badge = profile?.takeIf { !choosingProfile }?.let { open ->
-        ProfileBadge(open) {
-            // Sends what this profile changed before another opens. A device signed in as its
-            // profile has no other to open.
-            syncProfile()
-            if (store.syncStatus().signedInAs.isEmpty()) {
+        ProfileBadge(open, onClick = if (signedIn) null else {
+            {
+                // Sends what this profile changed before another opens.
+                syncProfile()
                 store.switchProfile()
                 choosingProfile = true
             }
-        }
+        })
     }
     if (showScreens && choosingProfile) {
         ProfileScreen(store) {

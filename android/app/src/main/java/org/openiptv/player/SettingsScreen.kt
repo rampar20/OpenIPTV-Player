@@ -77,6 +77,7 @@ import uniffi.openiptv_mobile.PlaylistException
 import uniffi.openiptv_mobile.PlaylistStore
 import uniffi.openiptv_mobile.SyncCheck
 import uniffi.openiptv_mobile.syncDefaults
+import uniffi.openiptv_mobile.syncIsWholeAddress
 import uniffi.openiptv_mobile.Preferences
 import uniffi.openiptv_mobile.RefreshChoice
 
@@ -410,7 +411,8 @@ private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> U
     // Removing the hub for good, with its playlists, as for one that is gone (#98).
     var removable by remember { mutableStateOf(store.syncRemovableHub()) }
     var confirmRemove by remember { mutableStateOf(false) }
-    val deviceName = remember { android.os.Build.MODEL.ifBlank { "Android TV" } }
+    val context = LocalContext.current
+    val deviceName = remember { context.deviceName() }
     val locked = { action: () -> Unit ->
         if (store.parentalStatus().blocking) askPin { open -> if (open) action() } else action()
     }
@@ -553,13 +555,19 @@ private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> U
         }
     }
     TvTextField("Sync Hub address", host, { host = it; problem = null }, keyboardType = KeyboardType.Uri)
-    TvTextField("Port", port, { port = it; problem = null }, keyboardType = KeyboardType.Number)
+    // A whole address, as hub.example.com behind a reverse proxy, needs no port (#99).
+    val whole = syncIsWholeAddress(host)
+    if (whole) {
+        Note("No port is needed for this address.")
+    } else {
+        TvTextField("Port", port, { port = it; problem = null }, keyboardType = KeyboardType.Number)
+    }
     problem?.let { Note(it, Problem) }
     ActionButton("Pair", Tone.Primary) {
         locked {
             when {
                 host.isBlank() -> problem = "Enter the hub's address."
-                port.trim().toUShortOrNull() == null -> problem = "Enter a port from 1 to 65535."
+                !whole && port.trim().toUShortOrNull() == null -> problem = "Enter a port from 1 to 65535."
                 else -> askServerPin = true
             }
         }
@@ -567,7 +575,8 @@ private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> U
     if (askServerPin) {
         SyncPinPrompt(onCancel = { askServerPin = false }) { pin ->
             try {
-                withContext(Dispatchers.IO) { store.syncPair(host.trim(), port.trim().toUShort(), pin, deviceName) }
+                val hubPort = port.trim().toUShortOrNull() ?: syncDefaults().port
+                withContext(Dispatchers.IO) { store.syncPair(host.trim(), hubPort, pin, deviceName) }
                 askServerPin = false
                 status = store.syncStatus()
                 onPaired()

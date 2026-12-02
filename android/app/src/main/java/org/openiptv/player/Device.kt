@@ -24,6 +24,20 @@ internal fun Context.form(): Form {
     return if (resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP) Form.Tablet else Form.Phone
 }
 
+/**
+ * What the viewer calls this device, as its settings show it (#100): "Living Room TV" rather
+ * than "SHIELD Android TV". The Sync Hub lists it by this. Its model's name when it has none.
+ */
+internal fun Context.deviceName(): String {
+    val named = listOf(
+        // Settings.Global.DEVICE_NAME, by its value, since the constant needs Android 7.1.
+        { android.provider.Settings.Global.getString(contentResolver, "device_name") },
+        // Where older TVs and phones keep the name they show other devices.
+        { android.provider.Settings.Secure.getString(contentResolver, "bluetooth_name") },
+    ).firstNotNullOfOrNull { read -> runCatching(read).getOrNull()?.trim()?.takeIf { it.isNotEmpty() } }
+    return named ?: android.os.Build.MODEL.ifBlank { "Android TV" }
+}
+
 /** Android's own line between phones and tablets. */
 private const val TABLET_WIDTH_DP = 600
 

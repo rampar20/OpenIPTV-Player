@@ -88,6 +88,7 @@ fn reason(status: u16) -> &'static str {
         409 => "Conflict",
         423 => "Locked",
         429 => "Too Many Requests",
+        500 => "Internal Server Error",
         502 => "Bad Gateway",
         _ => "OK",
     }

@@ -4,6 +4,7 @@
 
 mod admin;
 mod auth;
+mod backup;
 mod http;
 mod own;
 mod people;
@@ -63,8 +64,11 @@ pub struct Hub {
     profiles: bool,
     /// Uploaded M3U files, by token. See core's `sync::hub_files`.
     files: PathBuf,
-    /// Dropping it stops the announcing.
-    _announcer: Option<Announcer>,
+    /// Its data folder, which a backup comes from and is restored into (#102).
+    data: PathBuf,
+    /// Dropping it stops the announcing. Started again after a restore, which may bring
+    /// another name and id.
+    announcer: std::sync::Mutex<Option<Announcer>>,
     /// What the admin page says about TV updates.
     updates: std::sync::Mutex<updates::UpdateStatus>,
     /// The hub's own player for browsers. See `watch`.
@@ -73,6 +77,17 @@ pub struct Hub {
     watch_on: bool,
     /// See `HubOptions::public_url`, written out whole, as `https://hub.example.com`.
     public_url: String,
+}
+
+impl Hub {
+    /// Announces the hub on the network again, under the name and id it has now.
+    fn announce(&self) {
+        let data = self.server.data();
+        let mut announcer = self.announcer.lock().expect("announcer");
+        // The old one stops first, so the two do not answer for the same name.
+        announcer.take();
+        *announcer = Announcer::start(&data.name, &data.hub_id, self.sync_port, &self.public_url);
+    }
 }
 
 /// The reverse proxy's address as devices use it (#99): `hub.example.com` is
@@ -131,7 +146,8 @@ impl RunningHub {
             bridged: options.bridged,
             profiles: options.profiles,
             files,
-            _announcer: Announcer::start(&name, &id, sync_port, &public_url),
+            data: options.data.clone(),
+            announcer: std::sync::Mutex::new(Announcer::start(&name, &id, sync_port, &public_url)),
             server,
             updates: Default::default(),
             watch: watch::Watch::new(&options.data, options.watch),
@@ -241,7 +257,7 @@ fn handle(mut stream: TcpStream, hub: &Hub) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let upload = |request: &http::Request| {
         let length: usize = request.header("content-length").and_then(|value| value.parse().ok()).unwrap_or(0);
-        request.path == admin::UPLOAD_PATH && hub.auth.session_of(request).is_some() || request.path.starts_with("/v1/") && length <= http::MAX_DEVICE_BODY
+        (request.path == admin::UPLOAD_PATH || request.path == admin::RESTORE_PATH) && hub.auth.session_of(request).is_some() || request.path.starts_with("/v1/") && length <= http::MAX_DEVICE_BODY
     };
     if let Some(request) = read_request(&mut stream, upload) {
         admin::route(&mut stream, hub, &request);
@@ -296,6 +312,51 @@ mod tests {
         assert_eq!(hub.client_count(), 1);
         drop(hub);
         std::fs::remove_dir_all(data).unwrap();
+    }
+
+    /// A backup made on one hub and restored on a new one brings its devices, profiles with
+    /// their favourites, admin login, and uploaded files (#102).
+    #[test]
+    fn a_backup_restores_everything_on_a_new_hub() {
+        use openiptv_core::sync::profiles::{ProfileDoc, Stamped};
+        let folder = |name: &str| std::env::temp_dir().join(format!("openiptv-hub-backup-{name}-{}", uuid::Uuid::new_v4()));
+        let options = |data: &PathBuf| HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: None, admin_login: None, bridged: false, profiles: true, updates: None, watch: false, public_url: None };
+        let (old_data, new_data) = (folder("old"), folder("new"));
+        let old = RunningHub::start(options(&old_data)).unwrap();
+        std::fs::write(old_data.join("admin.txt"), "boss
+hash
+").unwrap();
+        std::fs::write(store::files_in(&old_data).join("abc123.m3u"), "#EXTM3U
+").unwrap();
+        let body = serde_json::json!({ "name": "Ann", "password": "password1" });
+        assert!(matches!(people::admin(&old.hub, "enable", &body), own::Done::Status(_)));
+        old.hub.server.edit_profiles(|profiles| {
+            let mut doc = ProfileDoc::default();
+            doc.playlists.entry("p".into()).or_default().favorites = Stamped { at: 5, value: vec!["film".into()] };
+            profiles.list[0].doc = doc;
+            Ok(())
+        }).unwrap();
+        let bytes = backup::make(&old.hub, &old_data).unwrap();
+        let before = old.hub.server.data();
+        drop(old);
+
+        let new = RunningHub::start(options(&new_data)).unwrap();
+        assert!(new.setup_token().is_some());
+        assert_ne!(new.hub.server.data().hub_id, before.hub_id);
+        let unpacked = backup::read(&bytes).unwrap();
+        assert!(format!("{unpacked:?}").contains("abc123.m3u"), "uploaded files are in it");
+        backup::restore(&new.hub, &new_data, unpacked).unwrap();
+        assert_eq!(new.hub.server.data(), before, "the hub's id, devices, and profiles come back");
+        assert_eq!(new.hub.server.profiles().list[0].doc.playlists["p"].favorites.value, vec!["film"]);
+        assert_eq!(new.hub.auth.admin_name().as_deref(), Some("boss"));
+        assert!(!new.hub.auth.needs_setup());
+        assert!(!store::files_in(&new_data).join("abc123.m3u").exists(), "a file no playlist uses is swept away");
+        let saved = store::load(&store::path_in(&new_data), None).unwrap();
+        assert_eq!(saved.profiles, before.profiles, "and it is saved");
+        drop(new);
+        for data in [old_data, new_data] {
+            std::fs::remove_dir_all(data).unwrap();
+        }
     }
 
     /// The desktop's hub syncs playlists and settings only: saved profiles go off, and stay off.

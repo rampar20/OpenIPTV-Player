@@ -140,6 +140,8 @@ pub(super) enum CommandAction {
     Profile,
     /// Holds or releases one of an account's connections, with a `StreamRequest`.
     Stream,
+    /// The device's name changed (#100), with `{ "name": ... }`. Older hubs refuse it.
+    Rename,
 }
 
 /// What `GET /v1/config` holds, once opened. All empty while the hub has no list. The names are
@@ -522,6 +524,16 @@ impl HubServer {
 
     pub fn data(&self) -> HubData {
         self.lock().data.clone()
+    }
+
+    /// Takes everything from a backup in place of what the hub holds (#102), and saves it. Its
+    /// devices, as the backup knew them, carry on without pairing again, and any other device
+    /// is told it was removed at its next check.
+    pub fn replace(&self, mut data: HubData) {
+        data.drop_primary();
+        let mut shared = self.lock();
+        shared.data = data;
+        shared.changed();
     }
 
     /// The PC running this hub, as a device of it (#83): the one it has, or a new one named
@@ -1106,6 +1118,16 @@ fn command(request: &Request, shared: &mut Shared) -> Reply {
         CommandAction::Profile => return profile_sync(shared, device_id, &key, command.payload),
         // Kept in memory, so nothing is saved.
         CommandAction::Stream => return stream(shared, device_id, &key, command.payload),
+        CommandAction::Rename => {
+            let name: String = command.payload.as_ref().and_then(|payload| payload["name"].as_str()).unwrap_or_default().trim().chars().take(80).collect();
+            if name.is_empty() {
+                return Reply::error("400 Bad Request", "bad_request");
+            }
+            match shared.data.clients.iter_mut().find(|device| device.id == device_id) {
+                Some(device) if device.name != name => device.name = name,
+                _ => return Reply::json("200 OK", &serde_json::json!({ "ok": true })),
+            }
+        }
     }
     shared.changed();
     Reply::json("200 OK", &serde_json::json!({ "ok": true }))

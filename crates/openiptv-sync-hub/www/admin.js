@@ -114,7 +114,9 @@ function showSetup() {
 }
 
 function showLogin() {
-  form("IPTV-Sync Hub", "Log in as the admin, or with your profile's name and password.", [field("Username", "username", "text", "username"), field("Password", "password", "password", "current-password")], "Log In", "login");
+  const intro = restoredNote ? "The backup is restored. Log in with its admin login, or a profile's name and password." : "Log in as the admin, or with your profile's name and password.";
+  restoredNote = false;
+  form("IPTV-Sync Hub", intro, [field("Username", "username", "text", "username"), field("Password", "password", "password", "current-password")], "Log In", "login");
 }
 
 function ago(seconds) {
@@ -926,6 +928,49 @@ function clientsCard(clients) {
       }, "Remove") : null)));
 }
 
+/** Set after a restore, so the login form says why everyone has to log in again. */
+let restoredNote = false;
+
+/** Sends a backup to restore (#102). It takes everything's place, then everyone logs in again. */
+async function restoreBackup(file) {
+  const problem = document.getElementById("problem");
+  problem.textContent = "";
+  if (file.size > MAX_UPLOAD) {
+    problem.textContent = t("That file is larger than the hub takes, 100 MB.");
+    return;
+  }
+  const reply = await fetch("api/backup/restore", { method: "POST", headers: { "content-type": "application/gzip" }, body: file }).catch(() => null);
+  const answer = reply ? await reply.json().catch(() => ({})) : {};
+  if (reply && reply.ok) {
+    restoredNote = true;
+    return start();
+  }
+  if (reply && reply.status === 401) return start();
+  problem.textContent = t(answer.error || "The hub did not take the backup.");
+}
+
+/** Back Up and Restore, for an admin (#102). Nothing is kept on the hub: the backup downloads at once. */
+function backupCard() {
+  const picker = h("input", { type: "file", accept: ".gz,.tgz,application/gzip", hidden: true });
+  picker.addEventListener("change", () => {
+    const file = picker.files[0];
+    picker.value = "";
+    if (!file) return;
+    confirmFirst(
+      "Restore this backup?",
+      tf('Everything this hub keeps is replaced by {file}: its playlists, devices, profiles with their favourites and watch progress, and the admin login. Everyone logged in here logs in again.', { file: file.name }),
+      "Restore",
+      () => restoreBackup(file),
+    );
+  });
+  return h("section", null, h("h2", null, "Backup"),
+    h("p.muted", null, "Download everything this hub keeps in one file: its playlists, settings, paired devices, profiles with their favourites, Recently Viewed, and watch progress, and the admin login. The file name has the date and time. Keep it somewhere safe, since it holds every playlist's login."),
+    h("div.row.gap", null,
+      h("a.button.primary", { href: "api/backup", download: "" }, "Back Up and Download"),
+      h("button", { type: "button", onclick: () => picker.click() }, "Restore from a Backup"),
+      picker));
+}
+
 /** What paired Android devices can update to, and where releases come from. */
 function updatesText(updates) {
   if (!updates.on) {
@@ -996,6 +1041,7 @@ function draw(status) {
     profilesCard(status.profiles),
     tokenCard(status.token, status.hub),
     clientsCard(status.clients),
+    ...(draw.admin ? [backupCard()] : []),
     h("p.muted", null, "Anyone who logs in here can pair a device, and a paired device receives every playlist's login. Keep this page on your own network, or behind HTTPS."),
   );
 }

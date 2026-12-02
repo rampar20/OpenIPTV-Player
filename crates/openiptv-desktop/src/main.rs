@@ -680,6 +680,11 @@ impl OpenIptvApp {
                 }
                 self.modal = Modal::None;
             }
+            // A whole address, as behind a reverse proxy, needs no port (#99).
+            SyncAction::Pair if core_sync::client::is_whole_address(&self.draft.sync_host) => {
+                let port = self.persist.sync.port;
+                self.sync.pair(self.draft.sync_host.trim().to_string(), port, self.draft.sync_pin.trim().to_string());
+            }
             SyncAction::Pair => match self.draft.sync_port.trim().parse::<u16>() {
                 Ok(port) if port > 0 => {
                     self.persist.sync.port = port;

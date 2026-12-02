@@ -1194,10 +1194,15 @@ fn sync_pair_form(ui: &mut egui::Ui, draft: &mut ModalDraft, view: &SyncView, pi
     }
     ui.add_space(6.0);
     // Side by side, because the button below them has to fit a small window with hubs listed.
-    ui.columns(2, |columns| {
-        text_field(&mut columns[0], "Sync Hub address", &mut draft.sync_host, false);
-        text_field(&mut columns[1], "Port", &mut draft.sync_port, false);
-    });
+    // A whole address, as hub.example.com behind a reverse proxy, needs no port (#99).
+    if openiptv_core::sync::client::is_whole_address(&draft.sync_host) {
+        ui.columns(2, |columns| text_field(&mut columns[0], "Sync Hub address", &mut draft.sync_host, false));
+    } else {
+        ui.columns(2, |columns| {
+            text_field(&mut columns[0], "Sync Hub address", &mut draft.sync_host, false);
+            text_field(&mut columns[1], "Port", &mut draft.sync_port, false);
+        });
+    }
     text_field(ui, "Access token from the hub's admin page", &mut draft.sync_pin, false);
     let label = if view.busy { "Pairing..." } else { "Pair" };
     // Beside the button, because a line below it falls outside the window when hubs are listed.

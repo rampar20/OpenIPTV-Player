@@ -1529,6 +1529,28 @@ impl PlaylistStore {
         Ok(())
     }
 
+    /// Tells the hub this device's name, when it is not the one the hub has (#100), as for a
+    /// device paired under its model's name. Quiet when the hub cannot be reached, or is too old
+    /// to take it: the next check tries again. Blocks on the network.
+    pub fn sync_tell_name(&self, device_name: String) {
+        let (link, name) = {
+            let saved = self.saved.lock().expect("library");
+            let link = saved.state.sync.client.clone().filter(|_| saved.state.sync.role == SyncRole::Client);
+            let Some(name) = sync::name_to_tell(&saved.state, &device_name) else {
+                return;
+            };
+            match link {
+                Some(link) => (link, name),
+                None => return,
+            }
+        };
+        if sync_client::rename(&link, &name).is_ok() {
+            let mut saved = self.saved.lock().expect("library");
+            sync::told_name(&mut saved.state, &name);
+            self.save(&mut saved);
+        }
+    }
+
     /// The name of the Sync Hub at this address, if one answers. Blocks on the network.
     /// A build newer than this one that the paired Sync Hub offers. None without a hub, when the
     /// hub offers nothing newer, or while it cannot be reached. Blocks on the network.
@@ -2253,6 +2275,13 @@ pub fn sync_retry_seconds(failures: u32) -> u64 {
 #[uniffi::export]
 pub fn sync_defaults() -> SyncDefaults {
     SyncDefaults { port: sync::DEFAULT_PORT, service: sync::MDNS_SERVICE.to_string() }
+}
+
+/// Whether a typed hub address needs no port beside it, as `hub.example.com` behind a reverse
+/// proxy (#99). See core's `client::is_whole_address`.
+#[uniffi::export]
+pub fn sync_is_whole_address(text: String) -> bool {
+    sync_client::is_whole_address(&text)
 }
 
 #[uniffi::export]

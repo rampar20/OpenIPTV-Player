@@ -188,10 +188,24 @@ pub fn pair_at(address: &str, token: &str, device_name: &str) -> Result<SyncClie
     Ok(SyncClientState { url: address.url.clone(), host: address.host, port: address.port, ..paired })
 }
 
-/// Pairs by a typed address: a whole web address (with `://`) through `pair_at`, else a network
-/// address and port through `pair`.
+/// Whether a typed address says all that is needed to reach the hub, so no port is asked for
+/// (#99): a web address (`https://hub.example.com`), a name on the internet (`hub.example.com`,
+/// which is HTTPS behind a reverse proxy, the proxy choosing the port), or anything with its
+/// own port (`192.168.1.20:8080`). A network address alone (`192.168.1.20`, `nas.local`) takes
+/// the port beside it.
+pub fn is_whole_address(text: &str) -> bool {
+    let text = text.trim().trim_end_matches('/');
+    if text.contains("://") {
+        return true;
+    }
+    let has_port = text.rsplit_once(':').is_some_and(|(_, port)| !port.is_empty() && port.chars().all(|ch| ch.is_ascii_digit()));
+    hub_address(text).is_ok_and(|address| has_port || address.url.starts_with("https://"))
+}
+
+/// Pairs by a typed address: a whole address (`is_whole_address`) through `pair_at`, else a
+/// network address and port through `pair`.
 pub fn pair_typed(host: &str, port: u16, token: &str, device_name: &str) -> Result<SyncClientState> {
-    if host.contains("://") {
+    if is_whole_address(host) {
         pair_at(host, token, device_name)
     } else {
         pair(host, port, token, device_name)
@@ -233,6 +247,7 @@ pub fn sign_in(address: &str, login: &str, password: &str, device_name: &str) ->
 /// means. The address is the caller's to fill in.
 fn exchange_pairing(url: &str, place: &str, request: PairRequest, exchange: crypto::ClientExchange, wrong: &str) -> Result<SyncClientState> {
     let client = http()?;
+    let name = request.device_name.clone();
     let reply = client.post(format!("{url}/v1/pair")).json(&request).send().map_err(|err| unreachable(place, err))?;
     match reply.status() {
         StatusCode::FORBIDDEN => return Err(Error::Sync("No access token is open. Generate one on the Sync Hub's admin page.".into())),
@@ -262,6 +277,7 @@ fn exchange_pairing(url: &str, place: &str, request: PairRequest, exchange: cryp
         device_id: reply.device_id,
         key: crypto::encode(&device_key),
         profile: confirmed.profile,
+        name,
         ..SyncClientState::default()
     })
 }
@@ -386,6 +402,12 @@ pub(super) fn stream(state: &SyncClientState, request: &super::streams::StreamRe
     serde_json::from_slice(&plain).map_err(|_| Error::Sync("The Sync Hub's reply could not be read.".into()))
 }
 
+/// Tells the hub this device's name, as when the viewer renamed it, or it paired under its
+/// model's name before the device's own name was used (#100). Blocks on the network.
+pub fn rename(state: &SyncClientState, name: &str) -> Result<()> {
+    send_command(state, CommandAction::Rename, Some(serde_json::json!({ "name": name }))).map(|_| ())
+}
+
 /// Tells the hub this device is gone.
 pub fn leave(state: &SyncClientState) -> Result<()> {
     send_command::<()>(state, CommandAction::Leave, None).map(|_| ())
@@ -428,6 +450,25 @@ mod tests {
     fn pair_as(hub: &HubServer, name: &str) -> SyncClientState {
         let token = hub.pairing().map_or_else(|| hub.open_pairing(), |(token, _)| token);
         pair("127.0.0.1", hub.port(), &token, name).unwrap()
+    }
+
+    /// A device pairs under its name and may tell the hub a new one (#100), as one paired
+    /// under its model's name does once it uses the device's own.
+    #[test]
+    fn a_device_keeps_its_name_and_can_change_it() {
+        let hub = start();
+        let device = pair_as(&hub, "SHIELD Android TV");
+        assert_eq!(device.name, "SHIELD Android TV");
+        let mut state = crate::settings::Persisted::default();
+        crate::sync::paired(&mut state, device.clone());
+        assert_eq!(crate::sync::name_to_tell(&state, "SHIELD Android TV"), None);
+        let name = crate::sync::name_to_tell(&state, " Living Room ").unwrap();
+        rename(&device, &name).unwrap();
+        crate::sync::told_name(&mut state, &name);
+        assert_eq!(crate::sync::name_to_tell(&state, "Living Room"), None);
+        assert_eq!(hub.data().clients[0].name, "Living Room");
+        assert!(rename(&device, " ").is_err(), "a blank name is refused");
+        assert_eq!(hub.data().clients[0].name, "Living Room");
     }
 
     #[test]
@@ -1106,6 +1147,13 @@ http://a.invalid/1.ts
         assert!(hub_address("").is_err());
         assert!(hub_address("ftp://hub.example.com").is_err());
         assert!(hub_address("my hub").is_err());
+        // A name behind a reverse proxy needs no port (#99); a network address alone does.
+        for whole in ["hub.example.com", "https://hub.example.com/", "http://hub.example.com", "192.168.1.20:8080", "Hub.Example.com"] {
+            assert!(is_whole_address(whole), "{whole}");
+        }
+        for partial in ["192.168.1.20", "nas.local", "mybox", "", "my hub"] {
+            assert!(!is_whole_address(partial), "{partial}");
+        }
     }
 
     #[test]

@@ -190,6 +190,12 @@ impl Watch {
         }
     }
 
+    /// Reads the admin's favourites and progress again, as after a restore (#102).
+    pub fn reload_admin_doc(&self) {
+        let doc = std::fs::read(&self.admin_doc_path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        *self.admin_doc.lock().expect("watch") = doc;
+    }
+
     fn sign(&self, scope: &str, address: &str) -> String {
         let mut digest = Sha256::new();
         digest.update(&self.secret);

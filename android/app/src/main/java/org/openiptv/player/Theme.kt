@@ -656,8 +656,10 @@ internal fun PhoneMenu(onPlaylists: () -> Unit, onSettings: () -> Unit) {
                     modifier = Modifier.width(220.dp).background(SurfaceRaised, RoundedCornerShape(12.dp)).border(1.dp, CardEdge, RoundedCornerShape(12.dp)).padding(6.dp),
                 ) {
                     val pick = { then: () -> Unit -> open = false; then() }
-                    badge?.let { badge ->
-                        PhoneMenuRow("Profile Menu", { pick(badge.onClick) }) {
+                    // Not for a phone signed in as its profile, which has no other (#101).
+                    val profileMenu = badge?.onClick
+                    if (badge != null && profileMenu != null) {
+                        PhoneMenuRow("Profile Menu", { pick(profileMenu) }) {
                             Box(Modifier.size(26.dp).clip(CircleShape).background(HomeCard)) { ProfilePicture(badge.profile, 13.sp) }
                         }
                     }
@@ -684,7 +686,7 @@ private fun PhoneMenuRow(label: String, onClick: () -> Unit, icon: @Composable (
 }
 
 /** The Sync Hub's profile open now, which every top bar shows at its far right. */
-internal class ProfileBadge(val profile: ProfileInfo, val onClick: () -> Unit)
+internal class ProfileBadge(val profile: ProfileInfo, val onClick: (() -> Unit)?)
 
 /** Null while the hub has profiles off, or this device is not on a hub. */
 internal val LocalProfileBadge = compositionLocalOf<ProfileBadge?> { null }
@@ -711,8 +713,16 @@ internal fun BoxScope.ProfilePicture(profile: ProfileInfo, initialSize: TextUnit
 /** The open profile's circle. Pressing it brings up the profile list. */
 @Composable
 internal fun ProfileButton(badge: ProfileBadge, modifier: Modifier = Modifier) {
+    val onClick = badge.onClick
+    if (onClick == null) {
+        // Signed in as this profile (#101): who it is, with nothing to press.
+        Box(modifier.size(40.dp).clip(CircleShape).background(SurfaceRaised).semantics { contentDescription = tf("Profile: {name}", "name" to badge.profile.name) }) {
+            ProfilePicture(badge.profile, 18.sp)
+        }
+        return
+    }
     FocusCard(
-        onClick = badge.onClick,
+        onClick = onClick,
         modifier = modifier.size(40.dp).semantics { contentDescription = tf("Profile: {name}", "name" to badge.profile.name) },
         shape = CircleShape,
         container = SurfaceRaised,

@@ -900,5 +900,16 @@
  "Remove {name}": "Retirer {name}",
  "Remove {name}? Its playlists go from this PC, and using it again needs a new access token. Your own playlists stay.": "Retirer {name} ? Ses listes quittent ce PC, et l'utiliser à nouveau demande un nouveau jeton d'accès. Vos propres listes restent.",
  "Address behind a reverse proxy, such as hub.example.com (optional)": "Adresse derrière un proxy inverse, comme hub.example.com (facultatif)",
- "Enter the reverse proxy's address, such as hub.example.com, or leave it empty.": "Saisissez l'adresse du proxy inverse, comme hub.example.com, ou laissez vide."
+ "Enter the reverse proxy's address, such as hub.example.com, or leave it empty.": "Saisissez l'adresse du proxy inverse, comme hub.example.com, ou laissez vide.",
+ "Download everything this hub keeps in one file: its playlists, settings, paired devices, profiles with their favourites, Recently Viewed, and watch progress, and the admin login. The file name has the date and time. Keep it somewhere safe, since it holds every playlist's login.": "Téléchargez en un seul fichier tout ce que ce hub garde : ses listes, ses réglages, les appareils associés, les profils avec leurs favoris, Vus récemment et leur progression, et la connexion d'administration. Le nom du fichier porte la date et l'heure. Gardez-le en lieu sûr, car il contient la connexion de chaque liste.",
+ "Back Up and Download": "Sauvegarder et télécharger",
+ "Restore from a Backup": "Restaurer une sauvegarde",
+ "Restore this backup?": "Restaurer cette sauvegarde ?",
+ "Everything this hub keeps is replaced by {file}: its playlists, devices, profiles with their favourites and watch progress, and the admin login. Everyone logged in here logs in again.": "Tout ce que ce hub garde est remplacé par {file} : ses listes, appareils, profils avec leurs favoris et leur progression, et la connexion d'administration. Toute personne connectée ici devra se reconnecter.",
+ "The backup is restored. Log in with its admin login, or a profile's name and password.": "La sauvegarde est restaurée. Connectez-vous avec sa connexion d'administration, ou le nom et le mot de passe d'un profil.",
+ "The hub did not take the backup.": "Le hub n'a pas accepté la sauvegarde.",
+ "That file is not a Sync Hub backup.": "Ce fichier n'est pas une sauvegarde de Sync Hub.",
+ "The backup is damaged, or too large.": "La sauvegarde est endommagée, ou trop grande.",
+ "That backup comes from a newer Sync Hub. Update this hub first.": "Cette sauvegarde vient d'un Sync Hub plus récent. Mettez d'abord ce hub à jour.",
+ "No port is needed for this address.": "Aucun port n'est nécessaire pour cette adresse."
 }

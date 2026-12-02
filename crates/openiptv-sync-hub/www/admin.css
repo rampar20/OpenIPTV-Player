@@ -109,8 +109,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 button:disabled:hover { background: transparent; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 button.small { padding: 4px 9px; font-size: 14px; }
-button.primary { background: var(--teal); border-color: var(--teal); font-weight: 600; }
-button.primary:hover { background: var(--teal-hover); }
+button.primary, a.button.primary { background: var(--teal); border-color: var(--teal); font-weight: 600; }
+button.primary:hover, a.button.primary:hover { background: var(--teal-hover); }
+a.button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 button.danger { background: var(--danger); border-color: var(--danger); font-weight: 600; }
 button.danger:hover { background: var(--danger-hover); }
 

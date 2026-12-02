@@ -21,7 +21,7 @@ const STILL_ON_HUB: &str = "The Sync Hub could not be reached, so it still lists
 const UP_TO_DATE: &str = "Up to date.";
 
 enum Work {
-    Paired(openiptv_core::Result<SyncClientState>),
+    Paired(Box<openiptv_core::Result<SyncClientState>>),
     Fetched(openiptv_core::Result<Fetched>),
     /// The hub did not answer where it paired, and was found at this address instead.
     Moved(String, u16),
@@ -331,7 +331,7 @@ impl SyncHost {
         let (tx, rx) = mpsc::channel();
         self.work = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(Work::Paired(client::pair_typed(&host, port, &token, &name)));
+            let _ = tx.send(Work::Paired(Box::new(client::pair_typed(&host, port, &token, &name))));
         });
     }
 
@@ -450,17 +450,19 @@ impl SyncHost {
         };
         self.work = None;
         match work {
-            Work::Paired(Ok(link)) => {
-                self.status.clear();
-                self.failures = 0;
-                self.finder = None;
-                self.next_fetch = Some(Instant::now());
-                Some(SyncEvent::Paired(link))
-            }
-            Work::Paired(Err(err)) => {
-                self.status = err.to_string();
-                None
-            }
+            Work::Paired(paired) => match *paired {
+                Ok(link) => {
+                    self.status.clear();
+                    self.failures = 0;
+                    self.finder = None;
+                    self.next_fetch = Some(Instant::now());
+                    Some(SyncEvent::Paired(link))
+                }
+                Err(err) => {
+                    self.status = err.to_string();
+                    None
+                }
+            },
             Work::Fetched(Ok(fetched)) => {
                 self.failures = 0;
                 self.notice = None;
