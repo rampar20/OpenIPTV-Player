@@ -93,6 +93,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.openiptv_mobile.Item
+import uniffi.openiptv_mobile.Category
 import uniffi.openiptv_mobile.CastMember
 import uniffi.openiptv_mobile.Kind
 import uniffi.openiptv_mobile.MovieDetails
@@ -1259,48 +1260,86 @@ private fun ResumeMenu(at: Double, onResume: () -> Unit, onStartOver: () -> Unit
 @Composable
 internal fun FavouritesScreen(store: PlaylistStore, focus: FocusMemory, onOpen: (Item) -> Unit, askPin: ((Boolean) -> Unit) -> Unit) {
     val context = LocalContext.current
-    // As on the desktop (#97): LiveTV's channels in rows, then Movies' and Series' posters, each
-    // under a heading with its count, leaving out a section with none.
-    val groups = remember {
-        Kind.entries.map { kind -> kind to runCatching { store.favorites(kind) }.getOrDefault(emptyList()) }.filter { it.second.isNotEmpty() }
+    // As on the desktop (#97): All, LiveTV, Movies, and Series with their counts choose what
+    // shows, and the board has LiveTV's channels in rows, then Movies' and Series' posters, each
+    // under a heading with its count, leaving out a section with none. Posters are the size each
+    // section shows them.
+    val all = remember {
+        Kind.entries.map { kind -> kind to runCatching { store.favorites(kind) }.getOrDefault(emptyList()) }
     }
-    val firstKey = groups.firstOrNull()?.let { (kind, _) -> "${kind.name}0" } ?: "none"
+    var chosenName by focus::chosen
+    val chosen = chosenName?.let { name -> Kind.entries.firstOrNull { it.name == name } }
+    val groups = all.filter { (kind, items) -> items.isNotEmpty() && (chosen == null || kind == chosen) }
+    val firstKey = groups.firstOrNull()?.let { (kind, _) -> "${kind.name}0" } ?: "fav-All"
     RestoreFocus(focus, firstKey)
     val continuing = rememberContinuing()
     val phone = isPhone()
-    Screen {
-        TopBar("Favourites")
+    val tabs = listOf<Pair<Kind?, String>>(null to "All", Kind.LIVE to "LiveTV", Kind.MOVIE to "Movies", Kind.SERIES to "Series")
+    val count = { kind: Kind? -> all.filter { kind == null || it.first == kind }.sumOf { it.second.size } }
+    // As categories, so the rail and a phone's list draw them as every section draws its own.
+    val categories = tabs.map { (kind, label) -> Category(id = "fav-${kind?.name ?: "All"}", name = label, kind = kind ?: Kind.LIVE, locked = false, hidden = false) }
+    val counts = tabs.associate { (kind, _) -> "fav-${kind?.name ?: "All"}" to count(kind) }
+    val board: @Composable (Modifier) -> Unit = { modifier ->
         if (groups.isEmpty()) {
-            Note("No favourites yet. Use the favourite button on a channel, movie, or series.", Muted, Modifier.padding(24.dp))
-        }
-        LazyVerticalGrid(
-            columns = if (phone) GridCells.Adaptive(104.dp) else GridCells.Fixed(6),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(16.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            groups.forEachIndexed { groupIndex, (kind, items) ->
-                item(key = "heading-${kind.name}", span = { GridItemSpan(maxLineSpan) }) {
-                    val label = when (kind) {
-                        Kind.LIVE -> tr("LiveTV")
-                        Kind.MOVIE -> tr("Movies")
-                        Kind.SERIES -> tr("Series")
+            val empty = if (chosen == null) "No favourites yet. Use the favourite button on a channel, movie, or series." else "No favourites here yet."
+            Note(empty, Muted, modifier.padding(24.dp))
+        } else {
+            LazyVerticalGrid(
+                columns = if (phone) GridCells.Adaptive(PHONE_POSTER_WIDTH) else GridCells.Fixed(5),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(14.dp),
+                modifier = modifier,
+            ) {
+                groups.forEachIndexed { groupIndex, (kind, items) ->
+                    item(key = "heading-${kind.name}", span = { GridItemSpan(maxLineSpan) }) {
+                        val label = when (kind) {
+                            Kind.LIVE -> tr("LiveTV")
+                            Kind.MOVIE -> tr("Movies")
+                            Kind.SERIES -> tr("Series")
+                        }
+                        Heading("$label  ${items.size}", Modifier.padding(top = if (groupIndex == 0) 0.dp else 12.dp))
                     }
-                    Heading("$label  ${items.size}", Modifier.padding(top = if (groupIndex == 0) 0.dp else 12.dp))
-                }
-                if (kind == Kind.LIVE) {
-                    itemsIndexed(items, key = { _, item -> "live-${item.id}" }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { index, item ->
-                        ChannelRow(index + 1, item, current = false, modifier = Modifier.remembered(focus, "${kind.name}$index"), height = 44.dp) {
-                            val play = { playTitle(context, item) }
-                            if (item.blocked) askPin { open -> if (open) play() } else play()
+                    if (kind == Kind.LIVE) {
+                        itemsIndexed(items, key = { _, item -> "live-${item.id}" }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { index, item ->
+                            ChannelRow(index + 1, item, current = false, modifier = Modifier.remembered(focus, "${kind.name}$index"), height = 44.dp) {
+                                val play = { playTitle(context, item) }
+                                if (item.blocked) askPin { open -> if (open) play() } else play()
+                            }
+                        }
+                    } else {
+                        itemsIndexed(items, key = { _, item -> "${kind.name}-${item.id}" }) { index, item ->
+                            PosterCard(item, Modifier.remembered(focus, "${kind.name}$index"), item.id in continuing) { onOpen(item) }
                         }
                     }
-                } else {
-                    itemsIndexed(items, key = { _, item -> "${kind.name}-${item.id}" }) { index, item ->
-                        PosterCard(item, Modifier.remembered(focus, "${kind.name}$index"), item.id in continuing) { onOpen(item) }
+                }
+            }
+        }
+    }
+    Screen {
+        TopBar("Favourites")
+        if (phone) {
+            // A phone chooses as its sections do: the category button, opening the list (#97).
+            var picking by remember { mutableStateOf(false) }
+            val shown = categories.first { it.id == "fav-${chosenName ?: "All"}" }
+            CategoryButton(shown, counts[shown.id], Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).remembered(focus, "fav-All")) { picking = true }
+            board(Modifier.fillMaxSize())
+            if (picking) {
+                ChoiceList(categories, shown.id, { counts[it.id] }, onPick = { category ->
+                    chosenName = tabs.first { "fav-${it.first?.name ?: "All"}" == category.id }.first?.name
+                    picking = false
+                }, onClose = { picking = false })
+            }
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxHeight().padding(start = 14.dp, top = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Heading("Favourites", Modifier.padding(bottom = 4.dp))
+                    categories.forEachIndexed { index, category ->
+                        val kind = tabs[index].first
+                        CategoryRow(category, kind == chosen, counts[category.id], Modifier.remembered(focus, category.id)) { chosenName = kind?.name }
                     }
                 }
+                board(Modifier.weight(3f).fillMaxHeight())
             }
         }
     }

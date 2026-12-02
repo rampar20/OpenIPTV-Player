@@ -60,7 +60,7 @@ import uniffi.openiptv_mobile.titleOrderLabel
 import uniffi.openiptv_mobile.titleOrders
 
 /** How small a poster may get before the grid takes one fewer a row. Three fit an ordinary phone. */
-private val PHONE_POSTER_WIDTH = 104.dp
+internal val PHONE_POSTER_WIDTH = 104.dp
 /** Rows a thumb can hit. */
 private val PHONE_ROW_HEIGHT = 48.dp
 
@@ -235,7 +235,7 @@ private fun SectionTab(label: String, selected: Boolean, modifier: Modifier, onC
 
 /** The category on screen. A tap opens the list of them. */
 @Composable
-private fun CategoryButton(category: Category?, count: Int?, modifier: Modifier, onClick: () -> Unit) {
+internal fun CategoryButton(category: Category?, count: Int?, modifier: Modifier, onClick: () -> Unit) {
     FocusCard(onClick = onClick, modifier = modifier.height(40.dp), shape = RoundedCornerShape(8.dp), container = SurfaceRaised, edge = SelectedEdge) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
             Text(category?.name ?: "Categories", fontSize = 15.sp, color = TextColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -249,6 +249,32 @@ private fun CategoryButton(category: Category?, count: Int?, modifier: Modifier,
 /** Every category of the section, over the whole screen, narrowed by Search Category as the viewer types. */
 @Composable
 private fun CategoryPicker(state: BrowseState, onPick: (Category) -> Unit, onClose: () -> Unit) {
+    val rows = state.railRows()
+    ChoiceList(
+        rows,
+        state.category?.id,
+        { state.found[it.id] },
+        onPick,
+        onClose,
+        search = { SearchField("Search Category", state.railFilter, { state.railFilter = it }, Modifier.padding(horizontal = 10.dp).fillMaxWidth()) },
+        none = if (rows.isEmpty() && state.categories.isNotEmpty()) "No category matches." else null,
+    )
+}
+
+/**
+ * A phone's list of categories over the whole screen, opened from `CategoryButton`: a section's
+ * categories, or Favourites' sections (#97), so every screen chooses the same way.
+ */
+@Composable
+internal fun ChoiceList(
+    rows: List<Category>,
+    selectedId: String?,
+    count: (Category) -> Int?,
+    onPick: (Category) -> Unit,
+    onClose: () -> Unit,
+    search: (@Composable () -> Unit)? = null,
+    none: String? = null,
+) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Panel)) {
             Row(
@@ -259,11 +285,10 @@ private fun CategoryPicker(state: BrowseState, onPick: (Category) -> Unit, onClo
                 BackArrow(onClick = onClose)
                 Text("Categories", fontSize = 17.sp, color = TextColor)
             }
-            SearchField("Search Category", state.railFilter, { state.railFilter = it }, Modifier.padding(horizontal = 10.dp).fillMaxWidth())
-            val rows = state.railRows()
-            if (rows.isEmpty() && state.categories.isNotEmpty()) Note("No category matches.", Muted, Modifier.padding(16.dp))
+            search?.invoke()
+            if (none != null) Note(none, Muted, Modifier.padding(16.dp))
             // Opens on the category in use.
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.indexOfFirst { it.id == state.category?.id }.coerceAtLeast(0))
+            val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.indexOfFirst { it.id == selectedId }.coerceAtLeast(0))
             LazyColumn(
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -271,7 +296,7 @@ private fun CategoryPicker(state: BrowseState, onPick: (Category) -> Unit, onClo
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 itemsIndexed(rows, key = { _, category -> category.id }) { _, category ->
-                    CategoryRow(category, state.category?.id == category.id, state.found[category.id], Modifier, PHONE_ROW_HEIGHT) { onPick(category) }
+                    CategoryRow(category, selectedId == category.id, count(category), Modifier, PHONE_ROW_HEIGHT) { onPick(category) }
                 }
             }
         }

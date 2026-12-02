@@ -135,6 +135,8 @@ internal val HeavyFont = FontFamily(Font(DeviceFontFamilyName("sans-serif-conden
 internal class FocusMemory {
     private val requesters = HashMap<String, FocusRequester>()
     var last by mutableStateOf<String?>(null)
+    /** A choice the screen keeps while a page opened from it is in front, as Favourites' section. */
+    var chosen by mutableStateOf<String?>(null)
     fun of(key: String): FocusRequester = requesters.getOrPut(key) { FocusRequester() }
 
     fun restore(default: String) {
