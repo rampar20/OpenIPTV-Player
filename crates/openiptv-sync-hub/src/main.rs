@@ -91,6 +91,7 @@ fn main() {
         profiles: true,
         updates: update_source(),
         watch: env_flag("OPENIPTV_WATCH"),
+        public_url: std::env::var("OPENIPTV_PUBLIC_URL").ok().map(|value| unquoted(&value)).filter(|value| !value.is_empty()),
     };
     let options_watch = options.watch;
     let hub = RunningHub::start(options).unwrap_or_else(|err| {

@@ -634,6 +634,14 @@ private fun App(store: PlaylistStore) {
                 askNewPin = askNewPin,
                 onPaired = { syncKick++ },
                 syncMessage = session.syncMessage,
+                // The hub's playlists went with it (#98), so the open one may have changed.
+                onHubRemoved = {
+                    session.syncMessage = null
+                    choosingProfile = false
+                    profile = null
+                    syncApplied++
+                    openActive()
+                },
             )
         }
     } }

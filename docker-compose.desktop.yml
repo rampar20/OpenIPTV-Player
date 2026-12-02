@@ -26,6 +26,10 @@ services:
       # before using it away from home. See docs/WATCH.md.
       - OPENIPTV_WATCH=false
 
+      # The hub's address behind a reverse proxy, such as hub.example.com. Devices that find the
+      # hub on the network offer it beside the local address, so they keep working away from home.
+      # - OPENIPTV_PUBLIC_URL=hub.example.com
+
       # The addresses the container can see are of no use to a TV, so the page leaves them out.
       - OPENIPTV_BRIDGED=1
       # Docker Desktop cannot share the computer's time zone, so name it here.

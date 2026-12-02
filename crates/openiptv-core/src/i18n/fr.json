@@ -891,5 +891,14 @@
  "Copy the access token": "Copier le jeton d'accès",
  "Could not copy. Select the digits instead.": "Copie impossible. Sélectionnez plutôt les chiffres.",
  " (hidden)": " (masquée)",
- " (locked)": " (verrouillée)"
+ " (locked)": " (verrouillée)",
+ "Remove {serverName}? Its playlists go from this {deviceNoun}, and using it again needs a new access token. Your own playlists stay.": "Retirer {serverName} ? Ses listes quittent ce {deviceNoun}, et l'utiliser à nouveau demande un nouveau jeton d'accès. Vos propres listes restent.",
+ "Remove Sync Hub": "Retirer le Sync Hub",
+ "{serverName} is set aside. Use Sync Hub connects to it again without pairing.": "{serverName} est mis de côté. Utiliser le Sync Hub s'y reconnecte sans association.",
+ "Remove {serverName}": "Retirer {serverName}",
+ "{name} is set aside. Use Sync Hub connects to it again without pairing.": "{name} est mis de côté. Utiliser le Sync Hub s'y reconnecte sans association.",
+ "Remove {name}": "Retirer {name}",
+ "Remove {name}? Its playlists go from this PC, and using it again needs a new access token. Your own playlists stay.": "Retirer {name} ? Ses listes quittent ce PC, et l'utiliser à nouveau demande un nouveau jeton d'accès. Vos propres listes restent.",
+ "Address behind a reverse proxy, such as hub.example.com (optional)": "Adresse derrière un proxy inverse, comme hub.example.com (facultatif)",
+ "Enter the reverse proxy's address, such as hub.example.com, or leave it empty.": "Saisissez l'adresse du proxy inverse, comme hub.example.com, ou laissez vide."
 }

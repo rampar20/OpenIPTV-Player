@@ -327,6 +327,7 @@ internal fun SettingsPageScreen(
     askNewPin: ((Boolean) -> Unit) -> Unit,
     onPaired: () -> Unit = {},
     syncMessage: String? = null,
+    onHubRemoved: () -> Unit = {},
 ) {
     RestoreFocus(focus, "first")
     val managedBy = remember { store.managedBy() }
@@ -354,7 +355,7 @@ internal fun SettingsPageScreen(
                 return@Column
             }
             when (page) {
-                SettingsPage.Sync -> SyncPage(store, focus, onPaired, syncMessage, askPin)
+                SettingsPage.Sync -> SyncPage(store, focus, onPaired, syncMessage, askPin, onHubRemoved)
                 SettingsPage.Language -> LanguagePage(store, focus)
                 SettingsPage.Parental -> ParentalPage(store, focus, askPin, askNewPin)
                 SettingsPage.Time -> TimePage(store, focus)
@@ -396,7 +397,7 @@ private fun SectionTabs(chosen: Kind, focus: FocusMemory, onChoose: (Kind) -> Un
 
 /** Pairs this TV with a Sync Hub, so its playlists and settings come from there. */
 @Composable
-private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> Unit, message: String?, askPin: ((Boolean) -> Unit) -> Unit) {
+private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> Unit, message: String?, askPin: ((Boolean) -> Unit) -> Unit, onHubRemoved: () -> Unit) {
     var status by remember { mutableStateOf(store.syncStatus()) }
     // A check that finds the hub removed this device drops its link, and the page asks to pair (#77).
     LaunchedEffect(message) { status = store.syncStatus() }
@@ -406,19 +407,39 @@ private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> U
     var problem by remember { mutableStateOf<String?>(null) }
     var askServerPin by remember { mutableStateOf(false) }
     var confirmUnpair by remember { mutableStateOf(false) }
+    // Removing the hub for good, with its playlists, as for one that is gone (#98).
+    var removable by remember { mutableStateOf(store.syncRemovableHub()) }
+    var confirmRemove by remember { mutableStateOf(false) }
     val deviceName = remember { android.os.Build.MODEL.ifBlank { "Android TV" } }
     val locked = { action: () -> Unit ->
         if (store.parentalStatus().blocking) askPin { open -> if (open) action() } else action()
     }
+    var connecting by remember { mutableStateOf(status.paired) }
     // The focused button goes away in each of these, and the remote needs somewhere to be.
     val keepFocus = remember { FocusRequester() }
-    LaunchedEffect(status.paired, confirmUnpair) {
+    LaunchedEffect(status.paired, confirmUnpair, confirmRemove) {
         withFrameNanos {}
-        if (confirmUnpair) keepFocus.tryFocus() else focus.of("first").tryFocus()
+        if (confirmUnpair || confirmRemove) keepFocus.tryFocus() else focus.of("first").tryFocus()
+    }
+    val removeHub = {
+        store.syncRemoveHub()
+        status = store.syncStatus()
+        removable = store.syncRemovableHub()
+        confirmRemove = false
+        confirmUnpair = false
+        connecting = false
+        onHubRemoved()
+    }
+    // Asked first, since it cannot be undone without a new access token.
+    val removeQuestion: @Composable (String) -> Unit = { name ->
+        Note(tf("Remove {serverName}? Its playlists go from this {deviceNoun}, and using it again needs a new access token. Your own playlists stay.", "serverName" to name, "deviceNoun" to deviceNoun()), maxLines = 3)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActionButton("Remove", Tone.Warning, onClick = removeHub)
+            ActionButton("Keep", modifier = Modifier.focusRequester(keepFocus)) { confirmRemove = false }
+        }
     }
 
     // Standalone, or taking playlists and settings from a hub. Side by side, to leave room below.
-    var connecting by remember { mutableStateOf(status.paired) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
         listOf(false to "Standalone", true to "Use Sync Hub").forEachIndexed { index, (connect, label) ->
             val chosen = connect == (status.paired || connecting)
@@ -471,14 +492,28 @@ private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> U
                 }
                 ActionButton("Keep", modifier = Modifier.focusRequester(keepFocus)) { confirmUnpair = false }
             }
+        } else if (confirmRemove) {
+            removeQuestion(status.serverName)
         } else {
-            ActionButton("Refresh Settings", Tone.Primary, onClick = onPaired)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Refresh Settings", Tone.Primary, onClick = onPaired)
+                ActionButton("Remove Sync Hub", Tone.Warning) { locked { confirmRemove = true } }
+            }
             Note(tf("Choosing Standalone keeps a copy here to edit. Use Sync Hub then connects again without pairing, unless the hub removed this {deviceNoun}.", "deviceNoun" to deviceNoun()), maxLines = 2)
         }
         return
     }
     if (!connecting) {
         Note(tf("This {deviceNoun} keeps its own playlists and settings.", "deviceNoun" to deviceNoun()))
+        // A hub Standalone set aside can still be removed, as when it is gone for good (#98).
+        removable?.let { name ->
+            if (confirmRemove) {
+                removeQuestion(name)
+            } else {
+                Note(tf("{serverName} is set aside. Use Sync Hub connects to it again without pairing.", "serverName" to name))
+                ActionButton(tf("Remove {serverName}", "serverName" to name), Tone.Warning) { locked { confirmRemove = true } }
+            }
+        }
         return
     }
     // A phone signs in with a username and password, from home or away, and needs no access token.
@@ -502,6 +537,15 @@ private fun SyncPage(store: PlaylistStore, focus: FocusMemory, onPaired: () -> U
                     locked {
                         host = server.host
                         port = server.port.toString()
+                        askServerPin = true
+                    }
+                }
+            }
+            // A hub's address behind a reverse proxy too (#99), once a hub, which also works away from home.
+            servers.filter { it.url.isNotEmpty() }.distinctBy { it.url }.forEach { server ->
+                ActionButton("${server.name} (${server.url})", Tone.Primary) {
+                    locked {
+                        host = server.url
                         askServerPin = true
                     }
                 }
@@ -562,10 +606,18 @@ private fun PhoneSignIn(store: PlaylistStore, deviceName: String, onSignedIn: ()
     if (servers.isEmpty()) {
         Note("Looking for a Sync Hub on this network...")
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // One under another: an address behind a reverse proxy is too long to share a phone's width.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             servers.forEach { server ->
                 ActionButton(server.name) {
                     address = found(server)
+                    problem = null
+                }
+            }
+            // Its address behind a reverse proxy (#99), which keeps working away from home.
+            servers.filter { it.url.isNotEmpty() }.distinctBy { it.url }.forEach { server ->
+                ActionButton("${server.name} (${server.url})") {
+                    address = server.url
                     problem = null
                 }
             }

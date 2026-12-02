@@ -3,7 +3,7 @@
 #
 #   scripts/package.sh                  everything this computer can build
 #   scripts/package.sh --only apk       only these: windows, apk, hub, deb, appimage, flatpak, rpm
-#   scripts/package.sh --publish        then add them to this version's GitHub release
+#   scripts/package.sh --publish        then add them to this version's Gitea and GitHub releases
 #   scripts/package.sh --publish --notes notes.md
 #                                       and use that file as the release's description, in
 #                                       place of docs/releases/<version>.md
@@ -11,6 +11,10 @@
 #                                       publish this version's files already in dist/, as
 #                                       .github/workflows/release.yml does with what each
 #                                       of GitHub's machines built
+#   scripts/package.sh --from-github --publish
+#                                       download this version's files from its GitHub release,
+#                                       as the Release workflow built them, and publish them to
+#                                       Gitea, so both releases carry the same files
 #
 # On Windows (run it in Git Bash) that means the installer, the APK, and the Sync Hub. On Linux
 # it means the .deb, AppImage, Flatpak, APK, and Sync Hub. Publishing from each computer fills the
@@ -22,10 +26,14 @@
 # OPENIPTV_KEYSTORE and OPENIPTV_KEY_ALIAS name another key. With no key at all the APK uses this
 # computer's debug key, which is for testing only and cannot update an APK signed with the release key.
 #
-# Releases go to GitHub only (OPENIPTV_GITHUB_REPO, rampar20/OpenIPTV-Player by default), through
-# the gh command signed in with gh auth login; Gitea is used for issues alone. Publishing needs a
-# clean tree and the repository's main branch carrying this version, so commit and push first. The
-# first publish of a version creates its release and tag at main; later ones add or replace files.
+# Every release goes to Gitea and GitHub together. Gitea (origin) takes it with GITEA_TOKEN if set,
+# else Git's saved login for origin; it needs a clean tree that is pushed, and will not reuse a
+# version tagged on another commit, so raise the version in the workspace Cargo.toml first. The
+# public repository on GitHub (OPENIPTV_GITHUB_REPO, rampar20/OpenIPTV-Player by default) has its
+# own history: push the scrubbed public copy first, since its main branch must carry this version.
+# GitHub goes through the gh command signed in with gh auth login. The first publish of a version
+# creates its releases and tags; later ones add or replace files. Run where origin is GitHub, as in
+# the Release workflow, only GitHub's release is made.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -47,12 +55,14 @@ case "$(uname -s)" in
 esac
 publish=no
 build=yes
+from_github=no
 notes=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --only) formats=$2; shift 2 ;;
         --publish) publish=yes; shift ;;
         --no-build) build=no; formats=""; shift ;;
+        --from-github) build=no; from_github=yes; formats=""; shift ;;
         --notes) notes=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); shift 2 ;;
         *) sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit 2 ;;
     esac
@@ -205,6 +215,10 @@ EOF
 }
 
 linux_formats=()
+if [ "$from_github" = yes ]; then
+    mkdir -p "$dist"
+    gh release download "$tag" -R "${OPENIPTV_GITHUB_REPO:-rampar20/OpenIPTV-Player}" -D "$dist" --clobber -p "OpenIPTV-$label-*"
+fi
 if [ "$build" = no ]; then
     for file in "$dist"/OpenIPTV-"$label"-*; do
         [ -f "$file" ] && built+=("$file")
@@ -234,11 +248,39 @@ if [ ${#linux_formats[@]} -gt 0 ]; then
     fi
 fi
 
+api_call() { # curl arguments. The login goes through a config on stdin, off the command line.
+    printf '%s\n' "$login" | curl -fsS -K - "$@"
+}
+
+json_body() { # key value pairs. "true" and "false" stay JSON booleans.
+    local python=python3
+    python3 -c "" >/dev/null 2>&1 || python=python # Windows' python3 may only offer to install it.
+    "$python" -c '
+import json, sys
+pairs = sys.argv[1:]
+print(json.dumps({k: {"true": True, "false": False}.get(v, v) for k, v in zip(pairs[::2], pairs[1::2])}))' "$@"
+}
+
+gitea_login() {
+    local host=$1 token="${GITEA_TOKEN:-}" user pass filled
+    if [ -n "$token" ]; then
+        login="header = \"Authorization: token $token\""
+        return
+    fi
+    filled=$(printf 'protocol=https\nhost=%s\n\n' "$host" | git credential fill)
+    user=$(printf '%s\n' "$filled" | sed -n 's/^username=//p')
+    pass=$(printf '%s\n' "$filled" | sed -n 's/^password=//p')
+    [ -n "$pass" ] || { echo "No login for $host. Set GITEA_TOKEN." >&2; exit 1; }
+    pass=${pass//\\/\\\\}
+    pass=${pass//\"/\\\"}
+    login="user = \"$user:$pass\""
+}
+
 publish_release() {
     cd "$root"
-    local repo=${OPENIPTV_GITHUB_REPO:-rampar20/OpenIPTV-Player} theirs title prerelease=true body
+    local repo=${OPENIPTV_GITHUB_REPO:-rampar20/OpenIPTV-Player} theirs gitea=yes
     # Every published build says what changed. Without --notes, the version's own notes file.
-    local given=$notes
+    given=$notes
     [ -n "$notes" ] || notes="$root/docs/releases/$version.md"
     if [ ! -s "$notes" ]; then
         echo "Not publishing: write what was added, changed, or removed in docs/releases/$version.md first." >&2
@@ -248,21 +290,76 @@ publish_release() {
         echo "Not publishing: the working tree has changes. Commit them first." >&2
         exit 1
     fi
+    # The public repository's own checkout, as on GitHub's machines, has no Gitea.
+    case "$(git remote get-url origin)" in *github.com*) gitea=no ;; esac
     if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
-        echo "Not publishing: install gh and run gh auth login first." >&2
+        echo "Not publishing: install gh and run gh auth login first, since GitHub gets every release too." >&2
         exit 1
     fi
     theirs=$(gh api "repos/$repo/contents/Cargo.toml" -H 'Accept: application/vnd.github.raw' 2>/dev/null | sed -n 's/^version = "\(.*\)"/\1/p' | head -1 || true)
     if [ "$theirs" != "$version" ]; then
-        echo "Not publishing: $repo's main is at ${theirs:-nothing}, not $version. Push first." >&2
+        echo "Not publishing: $repo's main is at ${theirs:-nothing}, not $version. Push the public copy first." >&2
         exit 1
     fi
 
+    prerelease=true
     [ -n "$stage" ] || prerelease=false
     title="OpenIPTV Player $version${stage:+ $(printf '%s' "$stage" | sed 's/./\U&/')}"
     body="$(cat "$notes")
 
 For testing. The Windows installer and the APK are not signed for public release, so Windows and Android may warn before installing."
+    [ "$gitea" = no ] || publish_gitea
+    # Files that came from GitHub's release are there already.
+    [ "$from_github" = yes ] || publish_github "$repo"
+}
+
+publish_gitea() {
+    git fetch -q origin --tags
+    if [ "$(git rev-parse HEAD)" != "$(git rev-parse '@{upstream}')" ]; then
+        echo "Not publishing: this commit is not the same as origin's. Pull or push first." >&2
+        exit 1
+    fi
+    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+        if [ "$(git rev-parse "$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            echo "Not publishing: $tag is already on another commit. Raise the version in Cargo.toml." >&2
+            exit 1
+        fi
+    else
+        git tag -a "$tag" -m "OpenIPTV Player $label"
+        git push -q origin "$tag"
+    fi
+
+    local remote host path base release assets name old id
+    remote=$(git remote get-url origin)
+    host=$(printf '%s' "$remote" | sed -E 's#^https?://([^/@]*@)?([^/]+)/.*#\2#')
+    path=$(printf '%s' "$remote" | sed -E 's#^https?://[^/]+/##; s#\.git$##')
+    base="https://$host/api/v1/repos/$path"
+    gitea_login "$host"
+
+    if ! release=$(api_call "$base/releases/tags/$tag" 2>/dev/null); then
+        release=$(api_call -X POST -H 'Content-Type: application/json' "$base/releases" \
+            -d "$(json_body tag_name "$tag" name "$title" prerelease "$prerelease" body "$body")")
+        id=$(printf '%s' "$release" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+    else
+        id=$(printf '%s' "$release" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+        # An existing release keeps its description unless new notes are given.
+        [ -z "$given" ] || api_call -X PATCH -H 'Content-Type: application/json' "$base/releases/$id" \
+            -d "$(json_body body "$body")" >/dev/null
+    fi
+    assets=$(api_call "$base/releases/$id/assets")
+    for file in "${built[@]}"; do
+        name=$(basename "$file")
+        # Publishing the same version again replaces its file.
+        old=$(printf '%s' "$assets" | tr '{' '\n' | grep "\"name\":\"$name\"" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || true)
+        [ -z "$old" ] || api_call -X DELETE "$base/releases/$id/assets/$old" >/dev/null
+        api_call -X POST -F "attachment=@$file" "$base/releases/$id/assets?name=$name" >/dev/null
+        echo "Published $name"
+    done
+    echo "Gitea release: https://$host/$path/releases/tag/$tag"
+}
+
+publish_github() {
+    local repo=$1
     if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
         local flags=(--target main --title "$title" --notes-file -)
         [ "$prerelease" = true ] && flags+=(--prerelease)
@@ -273,7 +370,7 @@ For testing. The Windows installer and the APK are not signed for public release
     fi
     # Publishing the same version again replaces its files.
     gh release upload "$tag" -R "$repo" --clobber "${built[@]}"
-    echo "Release: https://github.com/$repo/releases/tag/$tag"
+    echo "GitHub release: https://github.com/$repo/releases/tag/$tag"
 }
 
 for file in "${built[@]+"${built[@]}"}"; do

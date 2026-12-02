@@ -65,6 +65,7 @@ pub fn hub_options(state: &Persisted) -> HubOptions {
         profiles: true,
         updates: update_source(hub),
         watch: hub.watch,
+        public_url: Some(hub.public_url.trim().to_string()).filter(|url| !url.is_empty()),
     }
 }
 
@@ -123,6 +124,8 @@ pub struct SyncView {
     pub busy: bool,
     pub found: Vec<FoundServer>,
     pub hub: HubView,
+    /// The hub this PC could remove (#98), followed or set aside, by name.
+    pub removable: Option<String>,
 }
 
 /// What finished since the last frame.
@@ -328,7 +331,7 @@ impl SyncHost {
         let (tx, rx) = mpsc::channel();
         self.work = Some(rx);
         std::thread::spawn(move || {
-            let _ = tx.send(Work::Paired(client::pair(&host, port, &token, &name)));
+            let _ = tx.send(Work::Paired(client::pair_typed(&host, port, &token, &name)));
         });
     }
 
@@ -554,6 +557,10 @@ impl SyncHost {
             role: state.sync.role,
             error: self.error.clone(),
             linked_with: state.sync.client.as_ref().map(|link| format!("{} ({}:{})", link.server_name, link.host, link.port)),
+            removable: openiptv_core::sync::has_hub(state)
+                .then(|| state.sync.client.as_ref().or(state.sync.parked.as_ref()).map(|link| link.server_name.clone()))
+                .flatten()
+                .map(|name| if name.is_empty() { "Sync Hub".to_string() } else { name }),
             status,
             busy: self.work.is_some(),
             found: self.finder.as_ref().map(Finder::list).unwrap_or_default(),

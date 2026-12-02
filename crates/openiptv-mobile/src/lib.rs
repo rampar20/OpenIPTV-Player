@@ -1510,7 +1510,7 @@ impl PlaylistStore {
 
     /// Pairs with a server using the PIN on its screen. Blocks on the network.
     pub fn sync_pair(&self, host: String, port: u16, pin: String, device_name: String) -> Result<(), PlaylistError> {
-        let client = sync_client::pair(&host, port, &pin, &device_name).map_err(|err| PlaylistError::Failed(err.to_string()))?;
+        let client = sync_client::pair_typed(&host, port, &pin, &device_name).map_err(|err| PlaylistError::Failed(err.to_string()))?;
         let mut saved = self.saved.lock().expect("library");
         sync::paired(&mut saved.state, client);
         self.save(&mut saved);
@@ -1737,6 +1737,32 @@ impl PlaylistStore {
 
     /// Standalone: stops taking settings from the hub, which keeps this device, so Use Sync Hub
     /// takes the link back without pairing (#77). The settings stay, and can now be edited here.
+    /// The Sync Hub this device could remove (#98): the one it follows, or one Standalone set
+    /// aside, by name. None when there is none.
+    pub fn sync_removable_hub(&self) -> Option<String> {
+        let saved = self.saved.lock().expect("library");
+        if !sync::has_hub(&saved.state) {
+            return None;
+        }
+        let link = saved.state.sync.client.as_ref().or(saved.state.sync.parked.as_ref())?;
+        Some(if link.server_name.is_empty() { "Sync Hub".to_string() } else { link.server_name.clone() })
+    }
+
+    /// Removes the Sync Hub for good (#98), with the playlists it sent, even while it is offline.
+    /// The hub is told if it answers. The open playlist may change, so the caller opens it again.
+    pub fn sync_remove_hub(&self) {
+        *self.sync_waiting.lock().expect("sync") = None;
+        *self.sync_prompt.lock().expect("sync") = None;
+        let mut saved = self.saved.lock().expect("library");
+        let link = sync::remove_hub(&mut saved.state);
+        self.save(&mut saved);
+        if let Some(link) = link {
+            std::thread::spawn(move || {
+                let _ = sync_client::leave(&link);
+            });
+        }
+    }
+
     pub fn sync_standalone(&self) {
         *self.sync_waiting.lock().expect("sync") = None;
         *self.sync_prompt.lock().expect("sync") = None;

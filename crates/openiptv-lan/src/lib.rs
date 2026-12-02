@@ -15,13 +15,19 @@ fn mdns_type() -> String {
 pub struct Announcer(ServiceDaemon);
 
 impl Announcer {
-    pub fn start(name: &str, server_id: &str, port: u16) -> Option<Self> {
+    /// `url` is the hub's address behind a reverse proxy, if it has one (#99), announced beside
+    /// its id so a device that finds it can offer that address too. Empty for none.
+    pub fn start(name: &str, server_id: &str, port: u16, url: &str) -> Option<Self> {
         let daemon = ServiceDaemon::new().ok()?;
         let host: String = name
             .chars()
             .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_lowercase() } else { '-' })
             .collect();
-        let info = ServiceInfo::new(&mdns_type(), name, &format!("{host}.local."), "", port, &[("id", server_id)][..])
+        let mut properties = vec![("id", server_id)];
+        if !url.is_empty() {
+            properties.push(("url", url));
+        }
+        let info = ServiceInfo::new(&mdns_type(), name, &format!("{host}.local."), "", port, &properties[..])
             .ok()?
             .enable_addr_auto();
         daemon.register(info).ok()?;
@@ -42,6 +48,8 @@ pub struct FoundServer {
     pub name: String,
     pub host: String,
     pub port: u16,
+    /// Its address behind a reverse proxy, as its admin set it (#99). Empty for none.
+    pub url: String,
 }
 
 /// Looks for servers on the local network until dropped.
@@ -63,13 +71,14 @@ impl Finder {
                 };
                 let name = service.get_fullname().split('.').next().unwrap_or_default().to_string();
                 let id = service.get_property_val_str("id").unwrap_or_default().to_string();
+                let url = service.get_property_val_str("url").unwrap_or_default().to_string();
                 let mut list = list.lock().expect("found servers");
                 for address in service.get_addresses() {
                     let address = address.to_ip_addr();
                     if !address.is_ipv4() || address.is_loopback() {
                         continue;
                     }
-                    let server = FoundServer { id: id.clone(), name: name.clone(), host: address.to_string(), port: service.get_port() };
+                    let server = FoundServer { id: id.clone(), name: name.clone(), host: address.to_string(), port: service.get_port(), url: url.clone() };
                     if !list.contains(&server) {
                         list.push(server);
                     }

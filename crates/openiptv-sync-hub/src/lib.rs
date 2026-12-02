@@ -48,6 +48,10 @@ pub struct HubOptions {
     /// Watch, the hub's player for browsers and phones, at /watch/. Off unless asked for, as by
     /// `OPENIPTV_WATCH=true`.
     pub watch: bool,
+    /// Its address behind a reverse proxy, such as `hub.example.com` (#99), as by
+    /// `OPENIPTV_PUBLIC_URL`. Announced on the network, so a device that finds the hub offers it
+    /// beside the local address. None for none.
+    pub public_url: Option<String>,
 }
 
 pub struct Hub {
@@ -67,6 +71,24 @@ pub struct Hub {
     watch: watch::Watch,
     /// See `HubOptions::watch`.
     watch_on: bool,
+    /// See `HubOptions::public_url`, written out whole, as `https://hub.example.com`.
+    public_url: String,
+}
+
+/// The reverse proxy's address as devices use it (#99): `hub.example.com` is
+/// `https://hub.example.com`, as a phone signing in takes it. Empty for none, or for one that is
+/// not an address, which the log mentions.
+pub fn public_address(text: Option<&str>) -> String {
+    let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+        return String::new();
+    };
+    match openiptv_core::sync::client::hub_address(text) {
+        Ok(address) => address.url,
+        Err(_) => {
+            eprintln!("Ignoring the public address \"{text}\": it is not a web address.");
+            String::new()
+        }
+    }
 }
 
 /// A hub serving its admin page and devices until it is dropped.
@@ -102,7 +124,20 @@ impl RunningHub {
                 Ok(())
             });
         }
-        let hub = Arc::new(Hub { auth, sync_port, bridged: options.bridged, profiles: options.profiles, files, _announcer: Announcer::start(&name, &id, sync_port), server, updates: Default::default(), watch: watch::Watch::new(&options.data, options.watch), watch_on: options.watch });
+        let public_url = public_address(options.public_url.as_deref());
+        let hub = Arc::new(Hub {
+            auth,
+            sync_port,
+            bridged: options.bridged,
+            profiles: options.profiles,
+            files,
+            _announcer: Announcer::start(&name, &id, sync_port, &public_url),
+            server,
+            updates: Default::default(),
+            watch: watch::Watch::new(&options.data, options.watch),
+            watch_on: options.watch,
+            public_url,
+        });
         if options.watch {
             watch::start(&hub);
         }
@@ -220,7 +255,7 @@ mod tests {
     #[test]
     fn a_hub_lets_go_of_its_ports_when_dropped() {
         let data = std::env::temp_dir().join(format!("openiptv-hub-lib-{}", uuid::Uuid::new_v4()));
-        let options = || HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: Some("Test Hub".into()), admin_login: None, bridged: false, profiles: true, updates: None, watch: false };
+        let options = || HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: Some("Test Hub".into()), admin_login: None, bridged: false, profiles: true, updates: None, watch: false, public_url: None };
         let hub = RunningHub::start(options()).unwrap();
         assert_eq!(hub.name(), "Test Hub");
         assert!(hub.setup_token().is_some());
@@ -239,7 +274,7 @@ mod tests {
         use openiptv_core::playlist::{PlaylistKind, SavedPlaylist};
         use openiptv_core::sync::SyncPayload;
         let data = std::env::temp_dir().join(format!("openiptv-hub-lib-{}", uuid::Uuid::new_v4()));
-        let options = HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: Some("Den".into()), admin_login: None, bridged: false, profiles: true, updates: None, watch: false };
+        let options = HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: Some("Den".into()), admin_login: None, bridged: false, profiles: true, updates: None, watch: false, public_url: None };
         let hub = RunningHub::start(options).unwrap();
         let mut state = openiptv_core::settings::Persisted {
             playlists: vec![SavedPlaylist { id: "mine".into(), name: "Mine".into(), kind: PlaylistKind::M3uUrl("http://example.com/list.m3u".into()), expires: None, epg_url: String::new() }],
@@ -267,7 +302,7 @@ mod tests {
     #[test]
     fn a_hub_without_profiles_turns_them_off_and_will_not_turn_them_on() {
         let data = std::env::temp_dir().join(format!("openiptv-hub-lib-{}", uuid::Uuid::new_v4()));
-        let options = |profiles| HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: None, admin_login: None, bridged: false, profiles, updates: None, watch: false };
+        let options = |profiles| HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: None, admin_login: None, bridged: false, profiles, updates: None, watch: false, public_url: None };
         let hub = RunningHub::start(options(true)).unwrap();
         let body = serde_json::json!({ "name": "Ann", "password": "password1" });
         assert!(matches!(people::admin(&hub.hub, "enable", &body), own::Done::Status(_)));

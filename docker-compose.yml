@@ -47,6 +47,10 @@ services:
       # before using it away from home. See docs/WATCH.md.
       - OPENIPTV_WATCH=false
 
+      # The hub's address behind a reverse proxy, such as hub.example.com. Devices that find the
+      # hub on the network offer it beside the local address, so they keep working away from home.
+      # - OPENIPTV_PUBLIC_URL=hub.example.com
+
       # The time zone, such as Europe/London. Without it the hub follows the server's clock
       # through the /etc/localtime mount below, and without both, UTC.
       # - TZ=Europe/London

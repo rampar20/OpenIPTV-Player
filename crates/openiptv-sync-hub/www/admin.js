@@ -205,7 +205,10 @@ function copyTokenButton(code) {
 }
 
 function tokenCard(token, hub) {
-  const where = hub.addresses.length ? hub.addresses.map((address) => `${address}:${hub.sync_port}`).join("   ") : tf("This computer's network address, port {sync_port}", { sync_port: hub.sync_port });
+  const local = hub.addresses.map((address) => `${address}:${hub.sync_port}`);
+  // Its address behind a reverse proxy too, which devices away from home can use (#99).
+  const shown = hub.public_url ? [...local, hub.public_url] : local;
+  const where = shown.length ? shown.join("   ") : tf("This computer's network address, port {sync_port}", { sync_port: hub.sync_port });
   const body = token
     ? [
       h("div.token-row", null,

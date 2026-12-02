@@ -3803,7 +3803,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "openiptv-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -3824,7 +3824,7 @@ dependencies = [
 
 [[package]]
 name = "openiptv-desktop"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "openiptv-lan"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "if-addrs 0.13.4",
  "mdns-sd",
@@ -3862,7 +3862,7 @@ dependencies = [
 
 [[package]]
 name = "openiptv-mobile"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "openiptv-core",
  "thiserror 2.0.21",
@@ -3872,7 +3872,7 @@ dependencies = [
 
 [[package]]
 name = "openiptv-sync-hub"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "argon2",
  "base64 0.22.1",

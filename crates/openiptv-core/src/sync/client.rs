@@ -169,6 +169,35 @@ pub fn pair(host: &str, port: u16, token: &str, device_name: &str) -> Result<Syn
     Ok(SyncClientState { host: host.trim().to_string(), port, ..paired })
 }
 
+/// Pairs with a hub by its whole address, as behind a reverse proxy (#99), using an access
+/// token. The device then always uses that address, as one signed in by it does. `address` is
+/// what `hub_address` takes, such as `https://hub.example.com`.
+pub fn pair_at(address: &str, token: &str, device_name: &str) -> Result<SyncClientState> {
+    let address = hub_address(address)?;
+    let url = address.url.as_str();
+    let info = info_at(url, url)?;
+    if info.protocol != PROTOCOL_VERSION {
+        return Err(Error::Sync("This app and the Sync Hub are different versions. Update them both.".into()));
+    }
+    if !info.pairing_open {
+        return Err(Error::Sync("No access token is open. Generate one on the Sync Hub's admin page.".into()));
+    }
+    let (exchange, message) = crypto::client_start(&crypto::normal_token(token));
+    let request = PairRequest { device_name: device_name.to_string(), role: PairRole::Client, message: crypto::encode(&message), login: String::new() };
+    let paired = exchange_pairing(url, url, request, exchange, "That access token is not right.")?;
+    Ok(SyncClientState { url: address.url.clone(), host: address.host, port: address.port, ..paired })
+}
+
+/// Pairs by a typed address: a whole web address (with `://`) through `pair_at`, else a network
+/// address and port through `pair`.
+pub fn pair_typed(host: &str, port: u16, token: &str, device_name: &str) -> Result<SyncClientState> {
+    if host.contains("://") {
+        pair_at(host, token, device_name)
+    } else {
+        pair(host, port, token, device_name)
+    }
+}
+
 /// Signs in to a hub with a login, instead of an access token: a profile's name and password,
 /// which makes this device that profile, or the admin's. `address` is as `hub_address` reads it.
 /// The password never leaves this device. Slow, as working out the secret takes a moment.
@@ -620,6 +649,17 @@ mod tests {
         let err = pair("127.0.0.1", hub.port(), wrong, "TV").unwrap_err();
         assert_eq!(err.to_string(), "That access token is not right.");
         assert!(hub.data().clients.is_empty());
+    }
+
+    #[test]
+    fn a_token_pairs_by_a_whole_address_and_keeps_it() {
+        let hub = start();
+        let token = hub.open_pairing();
+        let address = format!("http://127.0.0.1:{}", hub.port());
+        let tv = pair_typed(&address, hub.port(), &token, "TV").unwrap();
+        assert_eq!(tv.url, address, "the device keeps using the address it paired by");
+        assert_eq!(hub.data().clients.len(), 1);
+        assert!(matches!(fetch(&tv), Ok(Fetched::Updated(_) | Fetched::NoList { .. })));
     }
 
     #[test]

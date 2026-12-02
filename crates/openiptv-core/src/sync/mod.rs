@@ -89,6 +89,30 @@ pub fn unpair(state: &mut Persisted) -> Option<SyncClientState> {
     link
 }
 
+/// Removes the Sync Hub from this device for good (#98), as for a hub that is gone: the link,
+/// and one Standalone set aside, go, and so do the playlists it sent, with their data, so
+/// nothing is left that only that hub could change. This device's own playlists and its copy of
+/// the settings stay. The link it had, to tell the hub if it still answers. A PC running a hub
+/// is left as it is, since its link is to itself.
+pub fn remove_hub(state: &mut Persisted) -> Option<SyncClientState> {
+    if state.sync.role == SyncRole::Hub {
+        return None;
+    }
+    let links: Vec<SyncClientState> = [state.sync.client.take(), state.sync.parked.take()].into_iter().flatten().collect();
+    let sent: Vec<String> = links.iter().flat_map(|link| link.synced_ids.iter().cloned()).collect();
+    profiles::forget(state);
+    state.sync.role = SyncRole::Off;
+    for id in &sent {
+        state.remove_playlist(id);
+    }
+    links.into_iter().next()
+}
+
+/// Whether there is a hub to remove: one followed, or one Standalone set aside.
+pub fn has_hub(state: &Persisted) -> bool {
+    state.sync.role != SyncRole::Hub && (state.sync.client.is_some() || state.sync.parked.is_some())
+}
+
 /// The hub no longer knows this device, as after removing it on the admin page: the link goes,
 /// so Use Sync Hub asks to pair again. The copies stay. True when this needs saving.
 pub fn revoked(state: &mut Persisted) -> bool {
@@ -711,6 +735,40 @@ mod tests {
         assert_eq!(client.managed_by(), Some("b hub"));
         assert!(client.playlist_is_synced("x"));
         assert!(client.sync.client.as_ref().unwrap().revision.starts_with("rev-b"));
+    }
+
+    #[test]
+    fn removing_the_hub_takes_its_playlists_and_keeps_this_devices_own() {
+        for set_aside in [false, true] {
+            let mut client = following("a");
+            let mut local = client.playlists[0].clone();
+            local.id = "mine".into();
+            local.name = "Mine".into();
+            client.playlists.push(local);
+            let sent = client.sync.client.as_ref().unwrap().synced_ids.clone();
+            assert!(!sent.is_empty());
+            if set_aside {
+                set_role(&mut client, SyncRole::Off);
+                assert!(client.sync.parked.is_some());
+            }
+            assert!(has_hub(&client));
+            assert!(remove_hub(&mut client).is_some(), "the link comes back, to tell the hub");
+            assert!(!has_hub(&client));
+            assert!(client.sync.client.is_none() && client.sync.parked.is_none());
+            assert_eq!(client.sync_mode(), SyncMode::Standalone);
+            assert!(client.playlists.iter().all(|playlist| !sent.contains(&playlist.id)), "the hub's playlists are gone");
+            assert!(client.playlists.iter().any(|playlist| playlist.id == "mine"), "this device's own stay");
+            assert!(client.active_playlist < client.playlists.len());
+        }
+    }
+
+    #[test]
+    fn a_pc_running_a_hub_keeps_its_link() {
+        let mut host = following("a");
+        host.sync.role = SyncRole::Hub;
+        assert!(!has_hub(&host));
+        assert!(remove_hub(&mut host).is_none());
+        assert!(host.sync.client.is_some());
     }
 
     #[test]

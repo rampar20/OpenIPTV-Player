@@ -22,6 +22,7 @@ To release:
 1. Raise the version in the workspace `Cargo.toml`, and write `docs/releases/<version>.md`.
 2. Commit and push to `main`.
 3. Push the version's tag, such as `git tag v0.2.2-alpha && git push origin v0.2.2-alpha`, or open the **Actions** tab, choose **Release**, then **Run workflow**.
+4. Once it has published, put the same files on the private Gitea release too with `scripts/package.sh --from-github --publish`, run from the Gitea checkout. Every release goes to both.
 
 It refuses to run without the release notes, or when the tag does not match `Cargo.toml`. Running it again for the same version replaces the files. A full run takes about half an hour.
 

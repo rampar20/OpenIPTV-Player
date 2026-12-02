@@ -289,6 +289,8 @@ fn status(hub: &Hub) -> Value {
             "sync_port": hub.sync_port,
             // A container's own addresses are of no use to a TV.
             "addresses": if hub.bridged { Vec::new() } else { local_addresses() },
+            // Its address behind a reverse proxy, which devices may use too (#99).
+            "public_url": hub.public_url,
         },
         // The TV build paired devices can update to, and whether this hub looks for new ones.
         "updates": updates,

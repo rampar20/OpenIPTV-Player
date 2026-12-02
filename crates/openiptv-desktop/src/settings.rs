@@ -152,6 +152,8 @@ pub struct ModalDraft {
     pub restore_pick: Option<usize>,
     /// Restore was pressed once, and now asks before replacing everything.
     pub restore_confirm: bool,
+    /// Removing the Sync Hub for good is being asked (#98).
+    pub sync_remove_confirm: bool,
 }
 
 impl Default for ModalDraft {
@@ -200,6 +202,7 @@ impl Default for ModalDraft {
             restore_password: String::new(),
             restore_pick: None,
             restore_confirm: false,
+            sync_remove_confirm: false,
         }
     }
 }
@@ -215,6 +218,8 @@ pub enum SyncAction {
     HubSettings,
     /// Go back to the hub's order and hiding for the open playlist's categories.
     UseHubCategories,
+    /// Remove the Sync Hub for good, with the playlists it sent, even while it is offline (#98).
+    RemoveHub,
 }
 
 /// What the Backup window shows: backups found here, and how the last step went.
@@ -810,6 +815,33 @@ fn sync_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
     button.clicked()
 }
 
+/// Remove, or the question before it (#98): it cannot be undone without a new access token.
+fn remove_hub_row(ui: &mut egui::Ui, draft: &mut ModalDraft, name: &str, label: &str, picked: &mut Option<SyncAction>) {
+    if !draft.sync_remove_confirm {
+        let width = ui.fonts(|fonts| fonts.layout_no_wrap(tr(label).to_string(), egui::FontId::proportional(15.0), TEXT).size().x) + 40.0;
+        let button = ui.add_sized_fit([width.max(150.0), 36.0], || theme::nav_button(label, false));
+        nav::ring(ui, &button);
+        if button.clicked() {
+            draft.sync_remove_confirm = true;
+        }
+        return;
+    }
+    ui.label(RichText::new(tf!("Remove {name}? Its playlists go from this PC, and using it again needs a new access token. Your own playlists stay.", name)).color(TEXT).size(15.0));
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if sync_button(ui, "Remove", true) {
+            draft.sync_remove_confirm = false;
+            *picked = Some(SyncAction::RemoveHub);
+        }
+        ui.add_space(8.0);
+        let keep = ui.add_sized_fit([150.0, 36.0], || theme::nav_button("Keep", false));
+        nav::ring(ui, &keep);
+        if keep.clicked() {
+            draft.sync_remove_confirm = false;
+        }
+    });
+}
+
 fn sync_note(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(TEXT_MUTED).size(14.0));
 }
@@ -920,7 +952,14 @@ fn sync_panel(ui: &mut egui::Ui, draft: &mut ModalDraft, view: &SyncView) -> Opt
             ui.add_space(6.0);
         }
         match (view.role, &view.linked_with) {
-            (SyncRole::Off, _) => {}
+            // A hub Standalone set aside can still be removed, as when it is gone for good (#98).
+            (SyncRole::Off, _) => {
+                if let Some(name) = &view.removable {
+                    sync_note(ui, &tf!("{name} is set aside. Use Sync Hub connects to it again without pairing.", name));
+                    ui.add_space(8.0);
+                    remove_hub_row(ui, draft, name, &tf!("Remove {name}", name), &mut picked);
+                }
+            }
             (SyncRole::Hub, _) => hub_panel(ui, view, &mut picked),
             (SyncRole::Client, Some(hub)) => {
                 field_label(ui, "Paired with");
@@ -930,8 +969,19 @@ fn sync_panel(ui: &mut egui::Ui, draft: &mut ModalDraft, view: &SyncView) -> Opt
                     ui.label(RichText::new(&view.status).color(theme::HUB_YELLOW).size(14.0));
                 }
                 ui.add_space(8.0);
-                if sync_button(ui, "Refresh Settings", !view.busy) {
-                    picked = Some(SyncAction::Refresh);
+                if draft.sync_remove_confirm {
+                    let name = view.removable.clone().unwrap_or_else(|| hub.clone());
+                    remove_hub_row(ui, draft, &name, "Remove Sync Hub", &mut picked);
+                } else {
+                    ui.horizontal(|ui| {
+                        if sync_button(ui, "Refresh Settings", !view.busy) {
+                            picked = Some(SyncAction::Refresh);
+                        }
+                        ui.add_space(8.0);
+                        if sync_button(ui, "Remove Sync Hub", true) {
+                            draft.sync_remove_confirm = true;
+                        }
+                    });
                 }
                 ui.add_space(8.0);
                 sync_note(ui, "Choosing Standalone or Sync Hub keeps a copy here to edit. Use Sync Hub then connects again without pairing, unless the hub removed this PC.");
@@ -1059,6 +1109,7 @@ fn hub_settings_form(ui: &mut egui::Ui, draft: &mut ModalDraft) {
                 });
             });
         });
+        text_field(ui, "Address behind a reverse proxy, such as hub.example.com (optional)", &mut draft.hub.public_url, false);
         check_input(ui, "Watch: the player for browsers and phones, at /watch/", &mut draft.hub.watch);
         check_input(ui, "Offer app updates to paired Android devices", &mut draft.hub.updates);
         if draft.hub.updates {
@@ -1124,12 +1175,21 @@ fn sync_pair_form(ui: &mut egui::Ui, draft: &mut ModalDraft, view: &SyncView, pi
         sync_note(ui, "Looking for Sync Hubs on this network. You can also enter an address.");
     } else {
         field_label(ui, "Found on this network");
+        let mut offered_urls: Vec<&str> = Vec::new();
         for server in &view.found {
             let chosen = draft.sync_host.trim() == server.host && draft.sync_port.trim() == server.port.to_string();
             radio_row(ui, &format!("{} ({})", server.name, server.host), chosen, || {
                 draft.sync_host.clone_from(&server.host);
                 draft.sync_port = server.port.to_string();
             });
+            // Its address behind a reverse proxy, once a hub (#99), which works away from home too.
+            if !server.url.is_empty() && !offered_urls.contains(&server.url.as_str()) {
+                offered_urls.push(&server.url);
+                let chosen = draft.sync_host.trim() == server.url;
+                radio_row(ui, &format!("{} ({})", server.name, server.url), chosen, || {
+                    draft.sync_host.clone_from(&server.url);
+                });
+            }
         }
     }
     ui.add_space(6.0);

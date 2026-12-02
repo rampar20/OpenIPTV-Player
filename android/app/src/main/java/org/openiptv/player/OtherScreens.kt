@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -1258,30 +1259,46 @@ private fun ResumeMenu(at: Double, onResume: () -> Unit, onStartOver: () -> Unit
 @Composable
 internal fun FavouritesScreen(store: PlaylistStore, focus: FocusMemory, onOpen: (Item) -> Unit, askPin: ((Boolean) -> Unit) -> Unit) {
     val context = LocalContext.current
-    val rows = remember {
-        Kind.entries.flatMap { kind -> runCatching { store.favorites(kind) }.getOrDefault(emptyList()) }
+    // As on the desktop (#97): LiveTV's channels in rows, then Movies' and Series' posters, each
+    // under a heading with its count, leaving out a section with none.
+    val groups = remember {
+        Kind.entries.map { kind -> kind to runCatching { store.favorites(kind) }.getOrDefault(emptyList()) }.filter { it.second.isNotEmpty() }
     }
-    RestoreFocus(focus, "item0")
+    val firstKey = groups.firstOrNull()?.let { (kind, _) -> "${kind.name}0" } ?: "none"
+    RestoreFocus(focus, firstKey)
     val continuing = rememberContinuing()
+    val phone = isPhone()
     Screen {
         TopBar("Favourites")
-        if (rows.isEmpty()) {
-            Note("No favourites yet. Press the star on any title or channel.", Muted, Modifier.padding(24.dp))
+        if (groups.isEmpty()) {
+            Note("No favourites yet. Use the favourite button on a channel, movie, or series.", Muted, Modifier.padding(24.dp))
         }
         LazyVerticalGrid(
-            columns = if (isPhone()) GridCells.Adaptive(104.dp) else GridCells.Fixed(6),
+            columns = if (phone) GridCells.Adaptive(104.dp) else GridCells.Fixed(6),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            itemsIndexed(rows) { index, item ->
-                PosterCard(item, Modifier.remembered(focus, "item$index"), item.id in continuing) {
-                    if (item.kind == Kind.LIVE) {
-                        val play = { playTitle(context, item) }
-                        if (item.blocked) askPin { open -> if (open) play() } else play()
-                    } else {
-                        onOpen(item)
+            groups.forEachIndexed { groupIndex, (kind, items) ->
+                item(key = "heading-${kind.name}", span = { GridItemSpan(maxLineSpan) }) {
+                    val label = when (kind) {
+                        Kind.LIVE -> tr("LiveTV")
+                        Kind.MOVIE -> tr("Movies")
+                        Kind.SERIES -> tr("Series")
+                    }
+                    Heading("$label  ${items.size}", Modifier.padding(top = if (groupIndex == 0) 0.dp else 12.dp))
+                }
+                if (kind == Kind.LIVE) {
+                    itemsIndexed(items, key = { _, item -> "live-${item.id}" }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { index, item ->
+                        ChannelRow(index + 1, item, current = false, modifier = Modifier.remembered(focus, "${kind.name}$index"), height = 44.dp) {
+                            val play = { playTitle(context, item) }
+                            if (item.blocked) askPin { open -> if (open) play() } else play()
+                        }
+                    }
+                } else {
+                    itemsIndexed(items, key = { _, item -> "${kind.name}-${item.id}" }) { index, item ->
+                        PosterCard(item, Modifier.remembered(focus, "${kind.name}$index"), item.id in continuing) { onOpen(item) }
                     }
                 }
             }

@@ -20,7 +20,8 @@ import uniffi.openiptv_mobile.syncDefaults
 import kotlin.coroutines.resume
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class FoundServer(val name: String, val host: String, val port: UShort)
+/** `url` is the hub's address behind a reverse proxy, as its admin set it (#99), or empty. */
+internal data class FoundServer(val name: String, val host: String, val port: UShort, val url: String = "")
 
 /**
  * Sync Hubs on this network that this TV can actually reach. A computer can announce
@@ -56,9 +57,10 @@ internal fun rememberSyncServers(store: PlaylistStore): SnapshotStateList<FoundS
         for (service in announced) {
             val resolved = manager.resolved(service) ?: continue
             val port = resolved.port.toUShort()
+            val url = resolved.attributes["url"]?.let { String(it, Charsets.UTF_8) }.orEmpty()
             for (host in resolved.addresses()) {
                 val name = withContext(Dispatchers.IO) { store.syncServerName(host, port) } ?: continue
-                val found = FoundServer(name, host, port)
+                val found = FoundServer(name, host, port, url)
                 if (found !in servers) servers.add(found)
             }
         }

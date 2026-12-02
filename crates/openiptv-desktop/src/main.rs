@@ -698,7 +698,24 @@ impl OpenIptvApp {
                 self.modal = Modal::None;
                 self.unpair_sync();
             }
+            SyncAction::RemoveHub => self.remove_sync_hub(),
         }
+    }
+
+    /// Removes the Sync Hub for good, with the playlists it sent, even while it is offline (#98).
+    /// It is told if it still answers.
+    fn remove_sync_hub(&mut self) {
+        let link = core_sync::remove_hub(&mut self.persist);
+        self.sync_waiting = None;
+        self.sync_prompt = None;
+        self.sync.start(&self.persist);
+        if let Some(link) = link {
+            self.sync.leave(link);
+        }
+        self.favorites = self.persist.favorite_ids.iter().cloned().collect();
+        self.save();
+        // The open playlist may have been one of the hub's.
+        self.load_active();
     }
 
     /// Sets the hub's link aside if this device was linked, keeping its settings (#77). The hub
@@ -737,6 +754,11 @@ impl OpenIptvApp {
         hub.name = hub.name.trim().to_string();
         hub.update_repo = hub.update_repo.trim().to_string();
         hub.update_token = hub.update_token.trim().to_string();
+        hub.public_url = hub.public_url.trim().to_string();
+        if !hub.public_url.is_empty() && openiptv_core::sync::client::hub_address(&hub.public_url).is_err() {
+            self.draft.hub_problem = "Enter the reverse proxy's address, such as hub.example.com, or leave it empty.".into();
+            return false;
+        }
         hub.admin_port = admin;
         let autostart = hub.background != self.persist.sync.hub.background;
         self.persist.sync.hub = hub.clone();

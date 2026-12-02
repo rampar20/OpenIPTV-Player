@@ -1104,7 +1104,11 @@ function favouritesView() {
     try {
       const kinds = ['live', 'movie', 'series'];
       const answers = await Promise.all(kinds.map((kind) => ask('items', { kind, category: FAVOURITES }).catch(() => ({ items: [] }))));
-      fill(body, kinds.map((kind, index) => group(kind, answers[index].items || [])));
+      // As the apps (#97): only the sections that have favourites, or one line when none do.
+      const groups = kinds.map((kind, index) => [kind, answers[index].items || []]).filter(([, items]) => items.length);
+      fill(body, groups.length
+        ? groups.map(([kind, items]) => group(kind, items))
+        : h('p', { class: 'empty' }, 'No favourites yet. Use the favourite button on a channel, movie, or series.'));
     } catch (error) {
       fill(body, h('p', { class: 'problem' }, error instanceof Halt ? '' : error.message));
     }

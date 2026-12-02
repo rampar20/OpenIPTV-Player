@@ -147,6 +147,9 @@ pub struct HubSettings {
     pub update_token: String,
     /// Runs in its own process, which stays after the app closes and starts at sign-in.
     pub background: bool,
+    /// Its address behind a reverse proxy, such as `hub.example.com` (#99). Devices that find
+    /// the hub offer it beside the local address. Empty for none.
+    pub public_url: String,
 }
 
 /// The desktop's admin page port. Docker's 8080 is too often taken on a desktop.
@@ -168,6 +171,7 @@ impl Default for HubSettings {
             update_repo: String::new(),
             update_token: String::new(),
             background: false,
+            public_url: String::new(),
         }
     }
 }
