@@ -1,22 +1,24 @@
-# OpenIPTV Player
+# OpenIPTV Player - A full featured IPTV Player that is simple to use
 
 **Free Now, Free Forever!**
 
 An open-source IPTV player for Android TV, mobile and tablet, Windows, Linux and Web, with iOS and MacOS coming soon. OpenIPTV Player does not provide online playlists or online streams. You need to add a playlist that you are permitted to use. This can be an Xtream-style account, an M3U url or for desktop and sync-hub, you uploaded M3U file. There is **no paywall, trial, or license key** require. 
 
-If you enable the sync-hub on the desktop or in a docker container, you can add playlists in one place and automatically users of sync-hub registered players, without sharing your account with any third party online service. Also, With a sync-hub enabled, you can also watch your playlists via a web browser from anywhere.
+If you enable the sync-hub on the desktop or in a docker container, you can add playlists through the web browser, and automatically shared users of sync-hub registered players. No more sharing you playlist account details with any third party online service. Also, with a Watch player enabled in the sync-hub, you can also watch your playlists via a web browser from anywhere, (a domain name and reverse proxy is recommended).
 
 This is an independent clean-room implementation, and not affiliated with any commercial IPTV app or service.
 
-Some of the feature include: 
+Some of the features include: 
 * LiveTv, Movies and Series sections
 * Advanced settings section
-* Self hosted Sync Hub via Docker or on a Windows installed player
+* Favourites and Catch Up options available
+* Local playlists can be used even when the player is registered with a sync-hub
+* Self hosted Sync Hub via Docker or on a desktop installed player (current desktop players are Windows and Linux only)
 * Sync Hub: distributes user designated playlists across registered players - sync-hub automatically ensures playlists are not being used on multiple players that exceed the playlist connection limits
-* Sync Hub: when profiles are enabled, a profile screen is displayed on all connected players - can be hidden/unhidden in settings and use will use the profile that hid the profile screen
-* Sync Hub: roaming profiles, user's favourites, recently watched and video watch statuses are saved to the Sync Hub and then downloaded to the connected sync-hub player when a user logs in
-* Sync Hub: Order and/or hide categories of a playlist, make viewing much easier.
-* Watch (Web player) - when sync hub is enabled on Docker, "Watch" is enabled by default. On Windows desktop player it must manually enabled. Watch is automatically connected to the sync hub.
+* Sync Hub: when profiles are enabled, a profile screen is displayed on all connected players except mobile - can be hidden/unhidden in settings and use will use the profile that hid the profile screen
+* Sync Hub: roaming profiles, a user's favourites, recently watched and video watch statuses are saved to the Sync Hub and then sync'd to any connected sync-hub player when a user logs in
+* Sync Hub: Order and/or hide categories of a playlist, make category selection much easier.
+* Watch (Web player) - when sync hub is enabled on Docker, the "Watch" player is enabled by default. On a desktop player it must manually enabled. Watch is automatically connected to the sync hub when enabled.
 
 **Status: Alpha.** Features are still changing, and few devices have been tested. The version is shown at the bottom of Settings. Downloads are on the [Releases](https://github.com/rampar20/OpenIPTV-Player/releases) page.
 
