@@ -1,4 +1,4 @@
-# OpenIPTV Player - A full featured IPTV Player that is simple to use
+# OpenIPTV Player - Simple to use, full featured, IPTV Player
 
 **Free Now, Free Forever!**
 
