@@ -4,29 +4,33 @@
 
 **Free Now, Free Forever!**
 
-An open-source IPTV player for Android TV, mobile and tablet, Windows, Linux and Web, with iOS and MacOS coming soon. OpenIPTV Player does not provide online playlists or online streams. You need to add a playlist that you are permitted to use. This can be an Xtream-style account, an M3U url, or for desktop and sync-hub, you can upload an M3U file. There is **no paywall, trial, or license key** required. 
+An open-source vibe coded IPTV player for Android TV, Android mobile and tablet, Windows and Linux desktops and Web, with iOS and MacOS coming soon. OpenIPTV Player does not provide any online playlists or online streams. You need to add a playlist that you are permitted to use. This can be an Xtream-style account, an M3U url, or for desktop and sync-hub, you can upload an M3U file. 
 
-If you enable the sync-hub on the desktop or in a docker container, you can add playlists through the web browser, and automatically shared users of sync-hub registered players. No more sharing you playlist account details with any third party online service. Also, with a Watch player enabled in the sync-hub, you can also watch your playlists via a web browser from anywhere, (a domain name and reverse proxy is recommended).
+There is **no paywall, trial, or license key** required, and there is **zero telemetry** anywhere. The sync-hub does look to the github repository for new releases. You can disable the release check in the sync-hub settings or in the docker compose settings if you prefer to check for new releases manually. The player only checks the sync-hub for a new release.
+
+If you enable the sync-hub on the desktop or in a docker container, you can add playlists through the web browser, and they will be shared automatically with designated users on sync-hub registered players. No more sharing your playlist account details with any third party online service, everything is kept on your local network. Also, with the Watch player enabled in the sync-hub, you can also watch your playlists via a web browser from anywhere, (a domain name and reverse proxy is highly recommended).
 
 This is an independent clean-room implementation, and not affiliated with any commercial IPTV app or service.
 
-Some of the features include: 
-* LiveTv, Movies and Series sections
+Some of the features include:
+
+* LiveTV, Movies and Series sections
 * Advanced settings section
-* Favourites and Catch Up options available
+* Favourites and Catch Up available
 * Local playlists can be used even when the player is registered with a sync-hub
 * Self hosted Sync Hub via Docker or on a desktop installed player (current desktop players are Windows and Linux only)
 * Sync Hub: distributes user designated playlists across registered players - sync-hub automatically ensures playlists are not being used on multiple players that exceed the playlist connection limits
 * Sync Hub: when profiles are enabled, a profile screen is displayed on all connected players except mobile - can be hidden/unhidden in settings and use will use the profile that hid the profile screen
 * Sync Hub: roaming profiles, a user's favourites, recently watched and video watch statuses are saved to the Sync Hub and then sync'd to any connected sync-hub player when a user logs in
 * Sync Hub: Order and/or hide categories of a playlist, make category selection much easier.
+* Sync Hub: backup and restore data
 * Watch (Web player) - when sync hub is enabled on Docker, the "Watch" player is enabled by default. On a desktop player it must manually enabled. Watch is automatically connected to the sync hub when enabled.
 
-**Status: Alpha.** Features are still changing, and few devices have been tested. The version is shown at the bottom of Settings. Downloads are on the [Releases](https://github.com/rampar20/OpenIPTV-Player/releases) page.
+**Status: Alpha.** Features are still changing, and few devices have been tested. The version is shown at the bottom of Home and Settings screens. Downloads are located on the [Releases](https://github.com/rampar20/OpenIPTV-Player/releases) page.
 
 ## Screenshots
 
-Shown with the public [iptv-org](https://github.com/iptv-org/iptv) list. OpenIPTV comes with no channels of its own.
+Shown with a public available [iptv-org](https://github.com/iptv-org/iptv) list. OpenIPTV comes with no online channels of its own.
 
 **Android TV**
 
@@ -42,7 +46,7 @@ Shown with the public [iptv-org](https://github.com/iptv-org/iptv) list. OpenIPT
 <img src="docs/screenshots/desktop-live.png" width="49%" alt="Live TV with a channel previewing on the desktop">
 </p>
 
-**Phone**
+**Mobile**
 
 <p>
 <img src="docs/screenshots/phone-home.png" width="24%" alt="Home on a phone">
