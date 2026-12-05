@@ -30,7 +30,7 @@ Some of the features include:
 
 ## Screenshots
 
-Shown with a public available [iptv-org](https://github.com/iptv-org/iptv) list. OpenIPTV comes with no online channels of its own.
+Shown with a publicly available [iptv-org](https://github.com/iptv-org/iptv) list. OpenIPTV comes with no online channels of its own.
 
 **Android TV**
 
