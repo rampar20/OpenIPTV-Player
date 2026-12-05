@@ -2,7 +2,7 @@
 
 **Free Now, Free Forever!**
 
-An open-source IPTV player for Android TV, mobile and tablet, Windows, Linux and Web, with iOS and MacOS coming soon. OpenIPTV Player does not provide online playlists or online streams. You need to add a playlist that you are permitted to use. This can be an Xtream-style account, an M3U url or for desktop and sync-hub, you uploaded M3U file. There is **no paywall, trial, or license key** require. 
+An open-source IPTV player for Android TV, mobile and tablet, Windows, Linux and Web, with iOS and MacOS coming soon. OpenIPTV Player does not provide online playlists or online streams. You need to add a playlist that you are permitted to use. This can be an Xtream-style account, an M3U url, or for desktop and sync-hub, you can upload an M3U file. There is **no paywall, trial, or license key** required. 
 
 If you enable the sync-hub on the desktop or in a docker container, you can add playlists through the web browser, and automatically shared users of sync-hub registered players. No more sharing you playlist account details with any third party online service. Also, with a Watch player enabled in the sync-hub, you can also watch your playlists via a web browser from anywhere, (a domain name and reverse proxy is recommended).
 
