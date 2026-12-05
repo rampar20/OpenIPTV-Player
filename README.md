@@ -1,3 +1,5 @@
+<img width="1200" height="512" alt="OpenIPTV_logo" width="49%" src="https://github.com/user-attachments/assets/a8603176-98ed-4958-8351-5e0c21652137" />
+
 # OpenIPTV Player - Simple, full featured, IPTV Player
 
 **Free Now, Free Forever!**
