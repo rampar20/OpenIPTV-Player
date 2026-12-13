@@ -99,7 +99,12 @@ build_windows() {
         curl -fsSL -o "$work/tools/nsis.zip" "$nsis_url"
         echo "$nsis_sha256 *$work/tools/nsis.zip" | sha256sum -c --status \
             || { echo "Checksum mismatch for $nsis_url" >&2; rm -f "$work/tools/nsis.zip"; failed+=(windows); return; }
-        unzip -q -o "$work/tools/nsis.zip" -d "$work/tools"
+        # GitHub's Windows runners dropped unzip from Git Bash, so Python's zipfile stands in.
+        if command -v unzip >/dev/null; then
+            unzip -q -o "$work/tools/nsis.zip" -d "$work/tools"
+        else
+            python -m zipfile -e "$(cygpath -w "$work/tools/nsis.zip")" "$(cygpath -w "$work/tools")"
+        fi
     fi
     # The newest icon build.rs wrote: build/openiptv-desktop-<hash>/out before Rust 1.100,
     # build/openiptv-desktop/<hash>/out after.
