@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use openiptv_core::parental::{category_key, check_pin, PinCheck};
-use openiptv_core::playlist::{CatalogItem, ItemKind, PlaylistKind};
+use openiptv_core::playlist::{CatalogItem, ItemKind, PlaylistKind, SavedPlaylist};
 use openiptv_core::settings::{now_ms, PlaybackReport, Persisted, SavedItem, WatchKind};
 use openiptv_core::source::{BrowseCategory, CatalogSource};
 use openiptv_core::sync::streams::{account_key, holder_label, AccountAsk, HoldAnswer, HOLD_EVERY};
@@ -233,7 +233,8 @@ impl Watch {
                 playlist.kind = PlaylistKind::M3uUrl(hub_files::download_url(&format!("http://127.0.0.1:{}", hub.sync_port), token));
             }
         }
-        let print = serde_json::to_string(&playlist).unwrap_or_default();
+        // The expiry is left out of the print: recording a new one must not reopen the playlist.
+        let print = serde_json::to_string(&SavedPlaylist { expires: None, ..playlist.clone() }).unwrap_or_default();
         self.genres.set_key(openiptv_core::tmdb::effective_key(&list.settings.tmdb_api_key));
         *self.tmdb_key.lock().expect("watch") = openiptv_core::tmdb::effective_key(&list.settings.tmdb_api_key);
         if let Some(open) = self.sources.lock().expect("watch").get(id).filter(|open| open.print == print && open.at.elapsed() < REOPEN_AFTER) {
@@ -242,6 +243,7 @@ impl Watch {
         }
         let format = list.settings.live_stream_format.extension();
         let source = CatalogSource::open(&playlist, &user_agent(list), format).map_err(|err| err.to_string())?;
+        crate::own::record_expiry(hub, id, source.expires.clone());
         let open = Arc::new(Opened { print, at: Instant::now(), used: Mutex::new(Instant::now()), source });
         self.sources.lock().expect("watch").insert(id.to_string(), Arc::clone(&open));
         Ok(open)
@@ -346,6 +348,13 @@ pub fn serve(stream: &mut TcpStream, hub: &Hub, request: &Request) {
     write_reply_secured(stream, 200, content_type, "Cache-Control: no-cache\r\n", WATCH_SECURITY, body);
 }
 
+/// The recorder's playlist as an iPhone's own player takes it. The recorder keeps 8 seconds
+/// behind live (`HOLD-BACK`), which the apps' players accept, but Apple's rules ask at least three
+/// target durations, so here the line goes and every player keeps its own distance.
+fn for_apple(playlist: &str) -> String {
+    playlist.lines().filter(|line| !line.starts_with("#EXT-X-SERVER-CONTROL")).flat_map(|line| [line, "\n"]).collect()
+}
+
 fn serve_stream(stream: &mut TcpStream, hub: &Hub, request: &Request, rest: &str) {
     let (token, file) = rest.split_once('/').unwrap_or((rest, ""));
     let Some(playing) = hub.watch.streams.lock().expect("watch").get(token).cloned() else {
@@ -354,6 +363,10 @@ fn serve_stream(stream: &mut TcpStream, hub: &Hub, request: &Request, rest: &str
     *playing.last.lock().expect("watch") = Instant::now();
     if let Some(recorder) = &playing.recorder {
         return match recorder.read(file) {
+            Some((content_type, bytes)) if file == "live.m3u8" => {
+                let text = for_apple(&String::from_utf8_lossy(&bytes));
+                write_reply_secured(stream, 200, content_type, "Cache-Control: no-store\r\n", WATCH_SECURITY, text.as_bytes())
+            }
             Some((content_type, bytes)) => write_reply_secured(stream, 200, content_type, "Cache-Control: no-store\r\n", WATCH_SECURITY, &bytes),
             None => write_reply_secured(stream, 404, "text/plain", "", WATCH_SECURITY, b"Gone."),
         };
@@ -1223,6 +1236,15 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_iphone_gets_no_hold_back_shorter_than_apple_allows() {
+        let recorded = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXT-X-SERVER-CONTROL:HOLD-BACK=8.0\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.000,\n0.ts\n";
+        let served = super::for_apple(recorded);
+        assert!(!served.contains("HOLD-BACK"), "{served}");
+        assert!(served.starts_with("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:0\n"), "{served}");
+        assert!(served.ends_with("#EXTINF:2.000,\n0.ts\n"), "{served}");
+    }
+
     use super::*;
 
     #[test]

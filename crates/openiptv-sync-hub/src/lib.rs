@@ -158,6 +158,7 @@ impl RunningHub {
             watch::start(&hub);
         }
         own::sweep_files(&hub);
+        own::keep_expiry(&hub);
         updates::start(&hub, updates::dir_in(&options.data), options.updates.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (loop_hub, loop_stop) = (Arc::clone(&hub), Arc::clone(&stop));
@@ -310,6 +311,29 @@ mod tests {
         assert_eq!(hub.hub.server.own_list().unwrap().playlists.len(), 1);
         assert!(!hub.hub.server.remove_client(&first.device_id));
         assert_eq!(hub.client_count(), 1);
+        drop(hub);
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    /// A renewed account's expiry reaches the hub's list, and a panel giving none keeps the
+    /// date it had (#103).
+    #[test]
+    fn a_new_expiry_from_the_panel_replaces_the_old_one() {
+        use openiptv_core::playlist::{PlaylistKind, SavedPlaylist};
+        use openiptv_core::sync::SyncPayload;
+        let data = std::env::temp_dir().join(format!("openiptv-hub-lib-{}", uuid::Uuid::new_v4()));
+        let options = HubOptions { data: data.clone(), admin_port: 0, sync_port: 0, name: None, admin_login: None, bridged: false, profiles: true, updates: None, watch: false, public_url: None };
+        let hub = RunningHub::start(options).unwrap();
+        let state = openiptv_core::settings::Persisted {
+            playlists: vec![SavedPlaylist { id: "mine".into(), name: "Mine".into(), kind: PlaylistKind::M3uUrl("http://example.com/list.m3u".into()), expires: Some("2026-12-01".into()), epg_url: String::new() }],
+            ..Default::default()
+        };
+        hub.adopt_host(&SyncPayload::from_state(&state), "Den PC");
+        let expires = || hub.hub.server.own_list().unwrap().playlists[0].expires.clone();
+        own::record_expiry(&hub.hub, "mine", None);
+        assert_eq!(expires().as_deref(), Some("2026-12-01"));
+        own::record_expiry(&hub.hub, "mine", Some("2027-12-01".into()));
+        assert_eq!(expires().as_deref(), Some("2027-12-01"));
         drop(hub);
         std::fs::remove_dir_all(data).unwrap();
     }

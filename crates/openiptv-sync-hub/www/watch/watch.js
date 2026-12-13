@@ -107,7 +107,10 @@ function recall(key) {
 }
 
 /** The phone layouts, as Device.kt's Phone form: a narrow screen. */
-const phone = () => window.matchMedia('(max-width: 699px)').matches;
+// A phone turned on its side is still a phone (#107): narrow, or a touch screen under 500
+// pixels tall. watch.css uses the same query.
+const PHONE = '(max-width: 699px), (pointer: coarse) and (max-height: 499px)';
+const phone = () => window.matchMedia(PHONE).matches;
 const touch = () => window.matchMedia('(pointer: coarse)').matches;
 
 let toastTimer;
@@ -896,6 +899,8 @@ function sectionView(kind, { query = '', category: wanted = null, channel = null
       observer.disconnect();
       preview?.stop();
     },
+    // A phone turned on its side shows the preview's channel full screen (#107).
+    turned: () => { if (preview?.playing()) preview.fullScreen(true); },
   };
 }
 
@@ -1224,12 +1229,16 @@ function livePreview() {
     }));
   }
 
-  function fullScreen() {
+  /** `turned` when the phone was turned on its side, which is no tap: an iPhone opens its own
+   * full screen only from a tap, so the player page takes the turned screen instead. */
+  function fullScreen(turned = false) {
     if (!item) return;
     // An iPhone shows video full screen only through the video itself.
-    if (video.webkitEnterFullscreen && !document.fullscreenEnabled) return video.webkitEnterFullscreen();
+    if (!turned && video.webkitEnterFullscreen && !document.fullscreenEnabled) return video.webkitEnterFullscreen();
     // Elsewhere the full-screen player takes the same stream over, as the TV's does.
-    open(playerView(null, item.title, true, { player, neighbours, change: (next) => { show(next, true, neighbours, onFavourite); return next; } }));
+    const view = playerView(null, item.title, true, { player, neighbours, change: (next) => { show(next, true, neighbours, onFavourite); return next; } });
+    view.turned = turned;
+    open(view);
   }
 
   return {
@@ -1576,11 +1585,13 @@ function loadHls() {
   return hlsLoading;
 }
 
-/** Safari plays HLS itself, and an iPhone has nothing else; other browsers need hls.js. */
+/**
+ * hls.js wherever it can run, since it is what plays live TV on Android phones and computers.
+ * iPhones from iOS 17.1 run it through ManagedMediaSource: their own player would not start the
+ * hub's live channels. Older iPhones have only their own player.
+ */
 function nativeHls(video) {
-  const agent = navigator.userAgent;
-  const safari = /Safari/.test(agent) && !/Chrome|Chromium|Edg|OPR|Firefox|Android/.test(agent);
-  return video.canPlayType('application/vnd.apple.mpegurl') !== '' && (safari || !window.MediaSource);
+  return video.canPlayType('application/vnd.apple.mpegurl') !== '' && !window.MediaSource && !window.ManagedMediaSource;
 }
 
 class Player {
@@ -1752,6 +1763,19 @@ window.addEventListener('resize', () => {
   const top = stack[stack.length - 1];
   if (top?.el.classList.contains('player')) return;
   start(homeView());
+});
+
+// Turning a phone on its side shows what Live TV previews full screen, and turning it upright
+// again goes back to the channels from a player opened that way (#107). A film or episode
+// already plays in the full-screen player, which takes either way.
+const landscape = window.matchMedia('(orientation: landscape)');
+landscape.addEventListener('change', () => {
+  if (!touch() || !phone()) return;
+  // An iPhone's own full screen, opened by a tap, turns by itself.
+  if ([...document.querySelectorAll('video')].some((video) => video.webkitDisplayingFullscreen)) return;
+  const top = stack[stack.length - 1];
+  if (landscape.matches) top?.turned?.();
+  else if (top?.el.classList.contains('player') && top.turned) back();
 });
 
 loadWords().then(boot);

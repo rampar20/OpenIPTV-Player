@@ -42,7 +42,7 @@ The browser decides what it can play. Watch sends it:
 
 | Stream | How it reaches the browser |
 | --- | --- |
-| Live MPEG-TS (the usual Xtream live format) | The hub records it and serves HLS, which every browser plays: natively in Safari and on iPhone, through hls.js elsewhere. |
+| Live MPEG-TS (the usual Xtream live format) | The hub records it and serves HLS, played through hls.js wherever it runs, iPhones from iOS 17.1 included (through ManagedMediaSource). Only older iPhones use their own player, given a playlist without the recorder's `HOLD-BACK`, which Apple requires to be at least three target durations. |
 | HLS (`.m3u8`) | Passed on, with each playlist rewritten so its pieces come through the hub. |
 | MP4 and other files | Passed on as they come, with seeking. |
 

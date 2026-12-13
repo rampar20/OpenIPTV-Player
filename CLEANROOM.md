@@ -32,6 +32,8 @@ Before the first commit, the video player in the open-source IPTVnator project (
 
 No IPTVnator name or artwork is used. A line-by-line comparison of the desktop player and stream proxy with its playback libraries, against its checkout of 2026-11-01, found only 7 matching lines, all generic CSS such as `display: none !important`. That compares text only, so it would not show logic rewritten in another language.
 
+On 2026-12-12 the source of Wholphin (github.com/damontecres/Wholphin, GPL-2.0, commit `3a51d22`), a Jellyfin client for Android TV, was read to plan the interface rework and the Jellyfin media player (`docs/plans/`). It is a reference for patterns only. Being GPL, none of its code, strings, icons, or images may be copied here, nor its device profile, which it adapted from Jellyfin's official Android TV app (also GPL-2.0). The Jellyfin client is to be written from Jellyfin's published API description.
+
 ## Legal boundary
 
 You may only use this player with services you are licensed to access.

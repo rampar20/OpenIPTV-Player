@@ -70,7 +70,8 @@ fn playlist_view(list: &SyncPayload, playlist: &SavedPlaylist) -> Value {
         "name": playlist.name,
         "source": source,
         "epg_host": (!playlist.epg_url.is_empty()).then(|| host_of(&playlist.epg_url)),
-        "expires": playlist.expires,
+        // In the Date & Time format devices use, as Watch shows it (#103).
+        "expires": playlist.expires.as_deref().map(|day| list.settings.date_format.show_in(openiptv_core::i18n::Language::from_setting(&list.settings.language), day)),
         "counts": counts,
         "hidden": hidden,
     })
@@ -154,6 +155,59 @@ fn read_categories(hub: &Hub, id: &str) -> Result<(), String> {
         }
         Ok(())
     })
+}
+
+/// Keeps a playlist's expiry as the panel last gave it (#103). Saves only a change, since
+/// each save makes every device fetch the list again.
+pub fn record_expiry(hub: &Hub, id: &str, expires: Option<String>) {
+    let Some(expires) = expires else { return };
+    let current = hub.server.own_list().and_then(|list| list.playlists.into_iter().find(|playlist| playlist.id == id)).map(|playlist| playlist.expires);
+    if current.is_none_or(|current| current.as_deref() == Some(expires.as_str())) {
+        return;
+    }
+    let _ = hub.server.edit_own_list(|list| {
+        if let Some(playlist) = list.playlists.iter_mut().find(|playlist| playlist.id == id) {
+            playlist.expires = Some(expires);
+        }
+        Ok(())
+    });
+}
+
+/// How often the hub asks each Xtream panel when its account expires. Before, it asked only
+/// when its categories were read, so a renewed account kept its old date on the hub's page,
+/// in Watch, and on devices that take the hub's list (#103).
+const EXPIRY_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+/// Asks each Xtream playlist's panel for its expiry a minute after start, then every six
+/// hours, until the hub is dropped. One small request per account.
+pub fn keep_expiry(hub: &std::sync::Arc<Hub>) {
+    let hub = std::sync::Arc::downgrade(hub);
+    std::thread::spawn(move || {
+        let mut wait = std::time::Duration::from_secs(60);
+        loop {
+            std::thread::sleep(wait);
+            wait = EXPIRY_EVERY;
+            let Some(hub) = hub.upgrade() else { return };
+            let accounts: Vec<(String, openiptv_core::xtream::XtreamAccount)> = hub
+                .server
+                .own_list()
+                .map(|list| list.playlists)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|playlist| match playlist.kind {
+                    PlaylistKind::Xtream(account) => Some((playlist.id, account)),
+                    _ => None,
+                })
+                .collect();
+            for (id, account) in accounts {
+                let expires = openiptv_core::xtream::XtreamClient::new(account)
+                    .and_then(|client| client.authenticate())
+                    .ok()
+                    .and_then(|auth| openiptv_core::playlist::format_expiry(auth.user_info.as_ref().and_then(|info| info.exp_date.as_deref())));
+                record_expiry(&hub, &id, expires);
+            }
+        }
+    });
 }
 
 /// One playlist's categories, for its page.
