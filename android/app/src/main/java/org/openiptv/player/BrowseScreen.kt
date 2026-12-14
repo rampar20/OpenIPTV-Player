@@ -143,6 +143,8 @@ internal class BrowseState {
     var returnToTitle by mutableStateOf<Int?>(null)
     /** A channel went full screen from the list, so its row takes focus again on coming back. */
     var backToChannel = false
+    /** Set as the TV Guide opens, so Back from it lands on its button again. */
+    var backToGuide = false
     /** The search these lists were made for, with "" for none, and what it found in each row. */
     var searchedFor by mutableStateOf<String?>(null)
     var found by mutableStateOf<Map<String, Int>>(emptyMap())
@@ -235,6 +237,9 @@ internal fun BrowseScreen(
     /** The TV guide for this category's channels, under this heading. */
     onGuide: (String, List<Item>, Int) -> Unit,
     askPin: ((Boolean) -> Unit) -> Unit,
+    /** The Modern Interface's rail (#108). Its item for this section stands in for the section's
+     * tab, which goes with the others. */
+    rail: RailActions? = null,
 ) {
     val state = states.getValue(kind)
     val touch = isTouch()
@@ -242,10 +247,12 @@ internal fun BrowseScreen(
     var inTitles by remember { mutableStateOf(false) }
     var inCategories by remember { mutableStateOf(false) }
     var changes by remember { mutableStateOf(0) }
-    val tabFocus = remember { FocusRequester() }
+    val ownTab = remember { FocusRequester() }
+    val tabFocus = if (rail != null) focus.of(railPlaceOf(kind).key) else ownTab
     val categoryFocus = remember { FocusRequester() }
     val titleFocus = remember { FocusRequester() }
     val returnFocus = remember { FocusRequester() }
+    val guideFocus = remember { FocusRequester() }
     val railSearchFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val playlistsFocus = remember { FocusRequester() }
@@ -336,6 +343,14 @@ internal fun BrowseScreen(
                 returnFocus.tryFocus()
                 state.returnToTitle = null
             }
+            // Back from the TV Guide, on its button, as the viewer left Live TV.
+            state.backToGuide -> {
+                state.backToGuide = false
+                arrived = true
+                withTimeoutOrNull(ENTER_TITLES_WAIT_MS) { snapshotFlow { state.titles.isNotEmpty() }.first { it } }
+                withFrameNanos {}
+                guideFocus.tryFocus() || categoryFocus.tryFocus()
+            }
             arrived -> {}
             // Back from Settings or Playlists, on the button that opened them.
             from != null -> {
@@ -363,7 +378,8 @@ internal fun BrowseScreen(
                 }
             }
             // The section's own button stays highlighted, so the others are a step away.
-            else -> tabFocus.tryFocus() || categoryFocus.tryFocus()
+            // With the rail (#108), the section's place in it would open the rail, so the category.
+            else -> if (rail != null) categoryFocus.tryFocus() || tabFocus.tryFocus() else tabFocus.tryFocus() || categoryFocus.tryFocus()
         }
         arrived = true
     }
@@ -455,215 +471,226 @@ internal fun BrowseScreen(
         )
         return
     }
-    Screen {
-        TopBar {
-            Spacer(Modifier.width(8.dp))
-            Kind.entries.forEach { section ->
-                Pill(
-                    sectionLabel(section),
-                    selected = section == kind,
-                    modifier = (if (section == kind) Modifier.focusRequester(tabFocus) else Modifier)
-                        // Down goes to the category in use, not whatever sits below the button.
-                        .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                focusActiveCategory()
-                                true
-                            } else {
-                                false
-                            }
-                        },
-                    onClick = { if (section != kind) onSection(section) },
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            // Movies and Series have their own Find above their list instead.
-            if (kind == Kind.LIVE) {
-                SearchField("Search", search.draft, { search.draft = it }, Modifier.width(280.dp), onDone = search::apply)
-            }
-            RoundIcon(glyph = "⚙", modifier = Modifier.focusRequester(settingsFocus)) {
-                state.openedFrom = "settings"
-                onSettings()
-            }
-            RoundIcon(asset = "Playlist", modifier = Modifier.focusRequester(playlistsFocus)) {
-                state.openedFrom = "playlists"
-                onPlaylists()
-            }
-        }
-        Row(Modifier.fillMaxSize()) {
-            // Each column stands alone, so a button atop one never pushes another down.
-            Column(Modifier.weight(1f).fillMaxHeight().onFocusChanged { inCategories = it.hasFocus }) {
-                key(kind) {
-                    SearchField(
-                        "Search Category",
-                        state.railFilter,
-                        { state.railFilter = it },
-                        Modifier.padding(start = 8.dp, end = 8.dp, top = 10.dp).fillMaxWidth().focusRequester(railSearchFocus),
+    val page = @Composable {
+        Screen {
+            // With the rail, the sections, Settings, and Playlists are in it, and the top bar names the section.
+            if (rail != null) TopBar(sectionLabel(kind)) {
+                Spacer(Modifier.weight(1f))
+                if (kind == Kind.LIVE) {
+                    SearchField("Search", search.draft, { search.draft = it }, Modifier.width(280.dp), onDone = search::apply)
+                }
+            } else TopBar {
+                Spacer(Modifier.width(8.dp))
+                Kind.entries.forEach { section ->
+                    Pill(
+                        sectionLabel(section),
+                        selected = section == kind,
+                        modifier = (if (section == kind) Modifier.focusRequester(tabFocus) else Modifier)
+                            // Down goes to the category in use, not whatever sits below the button.
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                                    focusActiveCategory()
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                        onClick = { if (section != kind) onSection(section) },
                     )
-                    // The rows narrow as the viewer types. Unlike the desktop's, the first three go too,
-                    // so that Down from the box lands on a match instead of opening Favourites on the way.
-                    val rows = state.railRows()
-                    if (rows.isEmpty() && state.categories.isNotEmpty()) {
-                        Note("No category matches.", Muted, Modifier.padding(12.dp))
-                    }
-                    // A new list starts afresh, or `focusRestorer` sends focus back to the row it last held.
-                    key(state.searchedFor) {
-                        LazyColumn(
-                            state = state.categoryList,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
-                            modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
-                        ) {
-                            itemsIndexed(rows) { _, category ->
-                                CategoryRow(
-                                    category = category,
-                                    selected = state.category == category,
-                                    count = state.found[category.id],
-                                    modifier = Modifier
-                                        .then(if (state.category == category) Modifier.focusRequester(categoryFocus) else Modifier)
-                                        // Right goes back to the last title, or the first. With this row's titles not there yet, it would jump up to the tabs.
-                                        // Left goes up to this section's tab in the top bar (#71).
-                                        .focusProperties {
-                                            right = if (state.titlesOf != state.category || state.titles.isEmpty()) FocusRequester.Cancel else titleFocus
-                                            left = tabFocus
-                                        }
-                                        .onFocusChanged { focused ->
-                                            if (focused.hasFocus && state.category != category) {
-                                                state.category = category
-                                            }
-                                        },
-                                    onClick = {
-                                        when {
-                                            touch && state.category != category -> state.category = category
-                                            state.problem != null -> attempt += 1
-                                            state.titlesOf == category && state.titles.isNotEmpty() -> titleFocus.tryFocus()
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
+                }
+                Spacer(Modifier.weight(1f))
+                // Movies and Series have their own Find above their list instead.
+                if (kind == Kind.LIVE) {
+                    SearchField("Search", search.draft, { search.draft = it }, Modifier.width(280.dp), onDone = search::apply)
+                }
+                RoundIcon(glyph = "⚙", modifier = Modifier.focusRequester(settingsFocus)) {
+                    state.openedFrom = "settings"
+                    onSettings()
+                }
+                RoundIcon(asset = "Playlist", modifier = Modifier.focusRequester(playlistsFocus)) {
+                    state.openedFrom = "playlists"
+                    onPlaylists()
                 }
             }
-            Spacer(Modifier.width(1.dp).fillMaxHeight().background(CardEdge))
-            Box(
-                Modifier.weight(3f).fillMaxHeight()
-                    .onFocusChanged { inTitles = it.hasFocus }
-                    .focusProperties {
-                        onExit = {
-                            if (requestedFocusDirection == FocusDirection.Left) {
-                                val at = state.railRows().indexOfFirst { it.id == state.category?.id }
-                                val shown = at in state.categoryList.layoutInfo.visibleItemsInfo.map { it.index }
-                                // Requesting focus here redirects the move. A row scrolled away is not
-                                // there to take it, so the move stops and the row is brought back first.
-                                if (!(shown && categoryFocus.tryFocus())) {
-                                    cancelFocusChange()
-                                    focusActiveCategory()
+            Row(Modifier.fillMaxSize()) {
+                // Each column stands alone, so a button atop one never pushes another down.
+                Column(Modifier.weight(1f).fillMaxHeight().onFocusChanged { inCategories = it.hasFocus }) {
+                    key(kind) {
+                        SearchField(
+                            "Search Category",
+                            state.railFilter,
+                            { state.railFilter = it },
+                            Modifier.padding(start = 8.dp, end = 8.dp, top = 10.dp).fillMaxWidth().focusRequester(railSearchFocus),
+                        )
+                        // The rows narrow as the viewer types. Unlike the desktop's, the first three go too,
+                        // so that Down from the box lands on a match instead of opening Favourites on the way.
+                        val rows = state.railRows()
+                        if (rows.isEmpty() && state.categories.isNotEmpty()) {
+                            Note("No category matches.", Muted, Modifier.padding(12.dp))
+                        }
+                        // A new list starts afresh, or `focusRestorer` sends focus back to the row it last held.
+                        key(state.searchedFor) {
+                            LazyColumn(
+                                state = state.categoryList,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+                                modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
+                            ) {
+                                itemsIndexed(rows) { _, category ->
+                                    CategoryRow(
+                                        category = category,
+                                        selected = state.category == category,
+                                        count = state.found[category.id],
+                                        modifier = Modifier
+                                            .then(if (state.category == category) Modifier.focusRequester(categoryFocus) else Modifier)
+                                            // Right goes back to the last title, or the first. With this row's titles not there yet, it would jump up to the tabs.
+                                            // Left goes up to this section's tab in the top bar (#71).
+                                            .focusProperties {
+                                                right = if (state.titlesOf != state.category || state.titles.isEmpty()) FocusRequester.Cancel else titleFocus
+                                                left = tabFocus
+                                            }
+                                            .onFocusChanged { focused ->
+                                                if (focused.hasFocus && state.category != category) {
+                                                    state.category = category
+                                                }
+                                            },
+                                        onClick = {
+                                            when {
+                                                touch && state.category != category -> state.category = category
+                                                state.problem != null -> attempt += 1
+                                                state.titlesOf == category && state.titles.isNotEmpty() -> titleFocus.tryFocus()
+                                            }
+                                        },
+                                    )
                                 }
                             }
                         }
                     }
-                    .focusGroup(),
-            ) {
-                val query = search.query
-                val finding = state.find.trim().takeIf { kind != Kind.LIVE && it.isNotEmpty() }
-                // Favourites and Recently Viewed keep their own order. Other categories follow the
-                // order chosen above the list.
-                val savedList = state.titlesOf?.id == FAVOURITES_ID || state.titlesOf?.id == RECENT_ID
-                val ordered = remember(state.titles, order, savedList) {
-                    if (kind == Kind.LIVE || savedList) state.titles else orderTitles(state.titles, order)
                 }
-                val found = if (finding == null) ordered else ordered.matching(finding)
-                // The Genre choice, like the order, leaves Favourites and Recently Viewed alone (#78).
-                val genres = rememberGenres(store, kind, state.titles, found, kind != Kind.LIVE && !savedList)
-                val genre = state.genre.takeIf { kind != Kind.LIVE && !savedList }
-                val shown = remember(found, genre, genres.answered) { if (genre == null) found else store.withGenre(found, genre) }
-                val status = when {
-                    state.problem != null -> state.problem
-                    state.titlesOf == null && query.isNotEmpty() -> "Searching. The first search of a large playlist takes a little while."
-                    state.titlesOf == null -> "Loading..."
-                    shown.isEmpty() && finding != null -> tf("Nothing here matches \"{finding}\".", "finding" to finding)
-                    shown.isEmpty() && genre != null && state.titles.isNotEmpty() -> if (genres.waiting > 0) tf("Finding {genre} titles here.", "genre" to genre) else tf("Nothing here is {genre}.", "genre" to genre)
-                    state.titles.isEmpty() && query.isNotEmpty() -> tf("Nothing here matches \"{query}\".", "query" to query)
-                    state.titles.isEmpty() -> emptyLabel(state.titlesOf)
-                    else -> null
-                }
-                Column(Modifier.fillMaxSize()) {
-                // Above Movies' and Series' list, in its own column: posters or rows, the order, and Find.
-                if (kind != Kind.LIVE) {
-                    VodToolbar(
-                        asList = asList,
-                        onToggle = {
-                            asList = !asList
-                            store.setPostersAsList(asList)
-                        },
-                        order = order.takeIf { !savedList },
-                        onOrder = { chosen ->
-                            order = chosen
-                            store.setTitleOrder(chosen)
-                        },
-                        genres = genres,
-                        genre = genre,
-                        onGenre = { state.genre = it },
-                        findLabel = if (kind == Kind.MOVIE) "Find a Movie" else "Find a Series",
-                        find = state.find,
-                        onFind = { text ->
-                            state.find = text
-                            // Typing here ends a search begun on Home, and looks only in the category on screen.
-                            if (search.query.isNotEmpty()) search.clear()
-                        },
-                    )
-                }
-                val clearRecent: (@Composable () -> Unit)? = if (state.titlesOf?.id == RECENT_ID) {
-                    {
-                        ClearRecentBar(onDone = focusActiveCategory) {
-                            store.clearRecent(kind)
+                Spacer(Modifier.width(1.dp).fillMaxHeight().background(CardEdge))
+                Box(
+                    Modifier.weight(3f).fillMaxHeight()
+                        .onFocusChanged { inTitles = it.hasFocus }
+                        .focusProperties {
+                            onExit = {
+                                if (requestedFocusDirection == FocusDirection.Left) {
+                                    val at = state.railRows().indexOfFirst { it.id == state.category?.id }
+                                    val shown = at in state.categoryList.layoutInfo.visibleItemsInfo.map { it.index }
+                                    // Requesting focus here redirects the move. A row scrolled away is not
+                                    // there to take it, so the move stops and the row is brought back first.
+                                    if (!(shown && categoryFocus.tryFocus())) {
+                                        cancelFocusChange()
+                                        focusActiveCategory()
+                                    }
+                                }
+                            }
+                        }
+                        .focusGroup(),
+                ) {
+                    val query = search.query
+                    val finding = state.find.trim().takeIf { kind != Kind.LIVE && it.isNotEmpty() }
+                    // Favourites and Recently Viewed keep their own order. Other categories follow the
+                    // order chosen above the list.
+                    val savedList = state.titlesOf?.id == FAVOURITES_ID || state.titlesOf?.id == RECENT_ID
+                    val ordered = remember(state.titles, order, savedList) {
+                        if (kind == Kind.LIVE || savedList) state.titles else orderTitles(state.titles, order)
+                    }
+                    val found = if (finding == null) ordered else ordered.matching(finding)
+                    // The Genre choice, like the order, leaves Favourites and Recently Viewed alone (#78).
+                    val genres = rememberGenres(store, kind, state.titles, found, kind != Kind.LIVE && !savedList)
+                    val genre = state.genre.takeIf { kind != Kind.LIVE && !savedList }
+                    val shown = remember(found, genre, genres.answered) { if (genre == null) found else store.withGenre(found, genre) }
+                    val status = when {
+                        state.problem != null -> state.problem
+                        state.titlesOf == null && query.isNotEmpty() -> "Searching. The first search of a large playlist takes a little while."
+                        state.titlesOf == null -> "Loading..."
+                        shown.isEmpty() && finding != null -> tf("Nothing here matches \"{finding}\".", "finding" to finding)
+                        shown.isEmpty() && genre != null && state.titles.isNotEmpty() -> if (genres.waiting > 0) tf("Finding {genre} titles here.", "genre" to genre) else tf("Nothing here is {genre}.", "genre" to genre)
+                        state.titles.isEmpty() && query.isNotEmpty() -> tf("Nothing here matches \"{query}\".", "query" to query)
+                        state.titles.isEmpty() -> emptyLabel(state.titlesOf)
+                        else -> null
+                    }
+                    Column(Modifier.fillMaxSize()) {
+                    // Above Movies' and Series' list, in its own column: posters or rows, the order, and Find.
+                    if (kind != Kind.LIVE) {
+                        VodToolbar(
+                            asList = asList,
+                            onToggle = {
+                                asList = !asList
+                                store.setPostersAsList(asList)
+                            },
+                            order = order.takeIf { !savedList },
+                            onOrder = { chosen ->
+                                order = chosen
+                                store.setTitleOrder(chosen)
+                            },
+                            genres = genres,
+                            genre = genre,
+                            onGenre = { state.genre = it },
+                            findLabel = if (kind == Kind.MOVIE) "Find a Movie" else "Find a Series",
+                            find = state.find,
+                            onFind = { text ->
+                                state.find = text
+                                // Typing here ends a search begun on Home, and looks only in the category on screen.
+                                if (search.query.isNotEmpty()) search.clear()
+                            },
+                        )
+                    }
+                    val clearRecent: (@Composable () -> Unit)? = if (state.titlesOf?.id == RECENT_ID) {
+                        {
+                            ClearRecentBar(onDone = focusActiveCategory) {
+                                store.clearRecent(kind)
+                                changes += 1
+                            }
+                        }
+                    } else null
+                    if (status != null) {
+                        Note(status, if (state.problem != null) Problem else Muted, Modifier.padding(20.dp))
+                    } else Column(Modifier.fillMaxSize()) {
+                        // Live TV's sits atop the channel column only, so the preview beside it stays put.
+                        if (kind != Kind.LIVE) clearRecent?.invoke()
+                        val favourites = state.titlesOf?.id == FAVOURITES_ID && finding == null
+                        val move = { item: Item, step: MoveStep ->
+                            store.moveFavorite(kind, item.id, step)
                             changes += 1
                         }
-                    }
-                } else null
-                if (status != null) {
-                    Note(status, if (state.problem != null) Problem else Muted, Modifier.padding(20.dp))
-                } else Column(Modifier.fillMaxSize()) {
-                    // Live TV's sits atop the channel column only, so the preview beside it stays put.
-                    if (kind != Kind.LIVE) clearRecent?.invoke()
-                    val favourites = state.titlesOf?.id == FAVOURITES_ID && finding == null
-                    val move = { item: Item, step: MoveStep ->
-                        store.moveFavorite(kind, item.id, step)
-                        changes += 1
-                    }
-                    if (favourites && kind != Kind.LIVE && !asList && shown.size > 1) {
-                        Note("Switch to rows with the button above to reorder favourites.", Muted, Modifier.padding(start = 14.dp, top = 8.dp))
-                    }
-                    if (query.isNotEmpty() && state.titles.size.toUInt() >= store.searchLimit()) {
-                        Note(tf("Showing the first {count}. Choose a category or search for more words to narrow it.", "count" to state.titles.size), Muted, Modifier.padding(start = 14.dp, top = 8.dp))
-                    }
-                    if (kind == Kind.LIVE) {
-                        LivePane(store, state, time24h, titleFocus, returnFocus, askPin, onArchive, if (favourites) move else null, clearRecent, { onGuide(state.titlesOf?.name ?: "Live TV", state.titles, state.titles.indexOfFirst { it.id == state.channel?.id }.coerceAtLeast(0)) }) { changes += 1 }
-                    } else {
-                        key(state.titlesOf, asList, finding, genre) {
-                            val open = { index: Int, item: Item ->
-                                state.returnToTitle = index
-                                onOpen(item)
-                            }
-                            if (asList) {
-                                PosterRows(shown, state.rows, titleFocus, returnFocus, state.returnToTitle, open, if (favourites) move else null)
-                            } else {
-                                PosterGrid(
-                                    titles = shown,
-                                    grid = state.grid,
-                                    titleFocus = titleFocus,
-                                    returnFocus = returnFocus,
-                                    returnIndex = state.returnToTitle,
-                                    onOpen = open,
-                                )
+                        if (favourites && kind != Kind.LIVE && !asList && shown.size > 1) {
+                            Note("Switch to rows with the button above to reorder favourites.", Muted, Modifier.padding(start = 14.dp, top = 8.dp))
+                        }
+                        if (query.isNotEmpty() && state.titles.size.toUInt() >= store.searchLimit()) {
+                            Note(tf("Showing the first {count}. Choose a category or search for more words to narrow it.", "count" to state.titles.size), Muted, Modifier.padding(start = 14.dp, top = 8.dp))
+                        }
+                        if (kind == Kind.LIVE) {
+                            LivePane(store, state, time24h, titleFocus, returnFocus, guideFocus, askPin, onArchive, if (favourites) move else null, clearRecent, {
+                                state.backToGuide = true
+                                onGuide(state.titlesOf?.name ?: "Live TV", state.titles, state.titles.indexOfFirst { it.id == state.channel?.id }.coerceAtLeast(0)) }) { changes += 1 }
+                        } else {
+                            key(state.titlesOf, asList, finding, genre) {
+                                val open = { index: Int, item: Item ->
+                                    state.returnToTitle = index
+                                    onOpen(item)
+                                }
+                                if (asList) {
+                                    PosterRows(shown, state.rows, titleFocus, returnFocus, state.returnToTitle, open, if (favourites) move else null)
+                                } else {
+                                    PosterGrid(
+                                        titles = shown,
+                                        grid = state.grid,
+                                        titleFocus = titleFocus,
+                                        returnFocus = returnFocus,
+                                        returnIndex = state.returnToTitle,
+                                        onOpen = open,
+                                    )
+                                }
                             }
                         }
                     }
-                }
+                    }
                 }
             }
         }
     }
+    if (rail != null) WithRail(railPlaceOf(kind), rail, focus, enterPage = focusActiveCategory, content = page) else page()
 }
 
 internal fun emptyLabel(category: Category?): String = when (category?.id) {
@@ -1195,6 +1222,7 @@ private fun LivePane(
     time24h: Boolean,
     titleFocus: FocusRequester,
     returnFocus: FocusRequester,
+    guideFocus: FocusRequester,
     askPin: ((Boolean) -> Unit) -> Unit,
     onArchive: (Item) -> Unit,
     /** Favourites can be reordered from their rows. Null leaves rows as they are. */
@@ -1249,7 +1277,7 @@ private fun LivePane(
         Column(Modifier.weight(0.44f).fillMaxHeight()) {
         if (state.titles.isNotEmpty()) {
             // The guide for every channel listed here, above the channels.
-            FocusCard(onClick = onGuide, modifier = Modifier.padding(start = 10.dp, top = 10.dp, end = 10.dp).fillMaxWidth().height(40.dp), shape = RoundedCornerShape(8.dp), container = SurfaceColor) {
+            FocusCard(onClick = onGuide, modifier = Modifier.padding(start = 10.dp, top = 10.dp, end = 10.dp).fillMaxWidth().height(40.dp).focusRequester(guideFocus), shape = RoundedCornerShape(8.dp), container = SurfaceColor) {
                 Text("TV Guide", color = Color.White, fontSize = 15.sp, modifier = Modifier.align(Alignment.Center))
             }
         }

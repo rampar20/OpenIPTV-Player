@@ -122,6 +122,11 @@ internal class TitleSearch {
     var foundFor: String? = null
     /** The viewer went from the box to its × (#93), so the results do not take focus this time. */
     var stayOnBox = false
+    /** The new Home's search page is open, kept here so it is still open after a details page. */
+    var pageOpen by mutableStateOf(false)
+    /** The search page's titles per section, and what they were found for. */
+    var titles by mutableStateOf<List<Pair<Kind, List<Item>>>?>(null)
+    var titlesFor: String? = null
 
     fun apply() {
         draft = draft.trim()
@@ -133,12 +138,14 @@ internal class TitleSearch {
         query = ""
         found = null
         foundFor = null
+        titles = null
+        titlesFor = null
     }
 }
 
 /** The sections holding what was searched for, under the search box. */
 @Composable
-private fun FoundSections(found: List<SectionFound>?, problem: String?, query: String, focus: FocusMemory, onRetry: () -> Unit, onOpen: (Kind) -> Unit, modifier: Modifier) {
+internal fun FoundSections(found: List<SectionFound>?, problem: String?, query: String, focus: FocusMemory, onRetry: () -> Unit, onOpen: (Kind) -> Unit, modifier: Modifier) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.background(Panel, RoundedCornerShape(10.dp)).border(1.dp, CardEdge, RoundedCornerShape(10.dp)).padding(6.dp),

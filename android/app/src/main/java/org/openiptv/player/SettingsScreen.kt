@@ -121,6 +121,9 @@ internal fun SettingsScreen(
     /** "Skip profiles screen", shown while a Sync Hub profile is open. */
     skipProfiles: Boolean? = null,
     onSkipProfiles: (Boolean) -> Unit = {},
+    /** The Home screen's layout (#106): the Modern Home Screen's rail and rows, or the classic tiles. Null on phones and tablets, which only have the classic Home. */
+    modernHome: Boolean? = null,
+    onModernHome: (Boolean) -> Unit = {},
 ) {
     RestoreFocus(focus, SettingsPage.Language.label)
     val page = { choice: SettingsPage -> choice.label to { onPage(choice) } }
@@ -166,6 +169,9 @@ internal fun SettingsScreen(
                 Row(Modifier.weight(3f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         note?.let { Note(it, HubYellow, maxLines = 2) }
+                    }
+                    modernHome?.let { on ->
+                        HomeLayoutSelect(on, Modifier.remembered(focus, "home-layout"), onModernHome)
                     }
                     skipProfiles?.let { on ->
                         SkipProfilesBox(on, Modifier.remembered(focus, "skip-profiles")) { onSkipProfiles(!on) }
@@ -1181,4 +1187,66 @@ private fun ParentalPage(store: PlaylistStore, focus: FocusMemory, askPin: ((Boo
     }
     message?.let { Note(it, FocusRing) }
     Note("Lock categories under Hide & Reorder, and single channels or titles with their Lock button.", maxLines = 2)
+}
+
+/**
+ * The Home screen's layout (#106): a drop-down with Classic Home Screen and Modern Home Screen,
+ * opening under it with the one in use focused, as the Genre choice does.
+ */
+@Composable
+private fun HomeLayoutSelect(modern: Boolean, modifier: Modifier, onModern: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val button = remember { FocusRequester() }
+    val chosen = remember { FocusRequester() }
+    val height = 44.dp
+    val name = { isModern: Boolean -> if (isModern) "Modern Interface" else "Classic Interface" }
+    Box {
+        FocusCard(
+            onClick = { open = true },
+            modifier = modifier.width(250.dp).height(height).focusRequester(button),
+            shape = RoundedCornerShape(10.dp),
+            container = if (open) SurfaceColor else SurfaceRaised,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 16.dp)) {
+                Text(name(modern), color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("▾", color = Color.White, fontSize = 16.sp, maxLines = 1)
+            }
+        }
+        if (open) {
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.TopStart,
+                offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { (height + 4.dp).roundToPx() }),
+                onDismissRequest = { open = false },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+            ) {
+                LaunchedEffect(Unit) {
+                    withFrameNanos {}
+                    chosen.tryFocus()
+                }
+                Column(
+                    Modifier.width(250.dp).background(Panel, RoundedCornerShape(8.dp)).border(1.dp, CardEdge, RoundedCornerShape(8.dp)).padding(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf(false, true).forEach { choice ->
+                        val selected = choice == modern
+                        FocusCard(
+                            onClick = {
+                                button.tryFocus()
+                                open = false
+                                if (choice != modern) onModern(choice)
+                            },
+                            modifier = Modifier.fillMaxWidth().height(40.dp).then(if (selected) Modifier.focusRequester(chosen) else Modifier),
+                            shape = RoundedCornerShape(6.dp),
+                            container = if (selected) Teal else Panel,
+                            focused = if (selected) TealFocused else SurfaceRaised,
+                            edge = Panel,
+                            focusScale = 1f,
+                        ) {
+                            Text(name(choice), fontSize = 15.sp, color = Color.White, maxLines = 1, modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

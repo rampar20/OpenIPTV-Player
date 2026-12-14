@@ -25,7 +25,7 @@ use openiptv_core::{CatalogItem, InstallTarget, ItemKind};
 
 uniffi::setup_scaffolding!();
 
-#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Live,
     Movie,
@@ -60,6 +60,19 @@ pub struct Category {
     /// Show a padlock. The PIN is needed to open what is inside.
     pub locked: bool,
     pub hidden: bool,
+}
+
+/// The Modern Home Screen's rows (#105): the order of its sections, and the categories of
+/// Movies and Series it shows, chosen or picked at random.
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct HomeLayout {
+    /// LiveTV, Movies, and Series in the viewer's order.
+    pub sections: Vec<Kind>,
+    pub movie: Vec<Category>,
+    pub series: Vec<Category>,
+    /// The categories the viewer chose, by name; empty when Home picks them.
+    pub movie_chosen: Vec<String>,
+    pub series_chosen: Vec<String>,
 }
 
 /// How many titles a search found in one category.
@@ -656,6 +669,9 @@ pub struct PlaylistStore {
     backup_share: Mutex<Option<openiptv_core::backup::BackupShare>>,
     /// A backup sent from that page, until it is restored or the page closes.
     backup_received: Mutex<Option<Vec<u8>>>,
+    /// The categories Home picked at random, by playlist and section, kept until the app
+    /// closes so Home does not change each time the viewer comes back to it (#105).
+    home_picked: Mutex<std::collections::HashMap<(String, Kind), Vec<String>>>,
 }
 
 #[derive(Default)]
@@ -793,6 +809,7 @@ impl PlaylistStore {
             profile_attempts: Mutex::new(Attempts::default()),
             refresh_clock: Mutex::new(RefreshClock::default()),
             streams: StreamSlot::new(),
+            home_picked: Mutex::new(Default::default()),
         })
     }
 
@@ -1051,6 +1068,48 @@ impl PlaylistStore {
             // categories are hidden and reordered.
             .filter(|category| include_hidden || !locks.category_hidden(core_kind, &category.name))
             .collect())
+    }
+
+    /// The Modern Home Screen's rows for the open playlist (#105). Each of Movies and Series
+    /// shows the categories chosen in Customize Home Screen, or three picked at random from the
+    /// first ten, in the category list's order and the same until the app closes.
+    pub fn home_layout(&self) -> HomeLayout {
+        let (choice, playlist) = {
+            let saved = self.saved.lock().expect("library");
+            let playlist = saved.state.playlists.get(saved.state.active_playlist).map(|playlist| playlist.id.clone()).unwrap_or_default();
+            (saved.state.home_choice(), playlist)
+        };
+        let shown = |kind: Kind| -> Vec<Category> {
+            let all = self.categories(kind, false).unwrap_or_default();
+            let chosen = choice.categories(kind.into());
+            if !chosen.is_empty() {
+                return chosen.iter().filter_map(|name| all.iter().find(|category| &category.name == name).cloned()).collect();
+            }
+            let pool: Vec<&Category> = all.iter().take(openiptv_core::settings::HOME_CATEGORY_POOL).collect();
+            let mut picked = self.home_picked.lock().expect("home");
+            let names = picked.entry((playlist.clone(), kind)).or_default();
+            // Picked again when the list changed under the last pick.
+            if names.is_empty() || names.iter().any(|name| pool.iter().all(|category| &category.name != name)) {
+                *names = pick_some(pool.iter().map(|category| category.name.clone()).collect(), openiptv_core::settings::HOME_CATEGORIES);
+            }
+            pool.into_iter().filter(|category| names.contains(&category.name)).cloned().collect()
+        };
+        HomeLayout {
+            sections: choice.section_order().into_iter().map(Kind::from).collect(),
+            movie: shown(Kind::Movie),
+            series: shown(Kind::Series),
+            movie_chosen: choice.movie.clone(),
+            series_chosen: choice.series.clone(),
+        }
+    }
+
+    /// Saves Customize Home Screen's choice for the open playlist (#105). Empty category lists
+    /// go back to three picked at random.
+    pub fn set_home_choice(&self, sections: Vec<Kind>, movie: Vec<String>, series: Vec<String>) {
+        let mut saved = self.saved.lock().expect("library");
+        let choice = openiptv_core::settings::HomeChoice { sections: sections.into_iter().map(ItemKind::from).collect(), movie, series };
+        saved.state.set_home_choice(choice);
+        self.save(&mut saved);
     }
 
     pub fn move_category(&self, category: Category, step: MoveStep) {
@@ -2044,6 +2103,17 @@ impl PlaylistStore {
         self.save(&mut saved);
     }
 
+    /// Home as the rail, header, and rows instead of the classic tiles (#106). Each device keeps its own.
+    pub fn modern_home(&self) -> bool {
+        self.saved.lock().expect("library").state.modern_home
+    }
+
+    pub fn set_modern_home(&self, modern: bool) {
+        let mut saved = self.saved.lock().expect("library");
+        saved.state.modern_home = modern;
+        self.save(&mut saved);
+    }
+
     /// Whether an episode's end offers the next one (#59), else goes back to the series page.
     pub fn auto_play_next(&self) -> bool {
         self.saved.lock().expect("library").state.auto_play_next
@@ -2713,4 +2783,22 @@ impl TimeshiftSession {
     pub fn stop(&self) {
         *self.inner.lock().expect("timeshift") = None;
     }
+}
+
+/// `count` of `names` at random, kept in the order given (#105).
+fn pick_some(mut names: Vec<String>, count: usize) -> Vec<String> {
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos() as u64).unwrap_or(1) | 1;
+    let mut state = seed;
+    let mut next = move || {
+        // xorshift, which is plenty for choosing rows.
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    while names.len() > count {
+        let at = (next() % names.len() as u64) as usize;
+        names.remove(at);
+    }
+    names
 }

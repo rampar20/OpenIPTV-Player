@@ -460,8 +460,11 @@ internal fun SearchField(
     onDone: () -> Unit = {},
     /** Right at the text's end went on to the ×, so whatever `onDone` starts should leave focus there. */
     onToClear: () -> Unit = {},
+    /** Raised by another control, as the search page's keyboard button, to start typing. */
+    editRequest: Int = 0,
 ) {
     var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(editRequest) { if (editRequest > 0) editing = true }
     var returnFocus by remember { mutableStateOf(false) }
     // Where focus goes once typing ends: the × rather than the box, after Right at the text's end.
     var toClear by remember { mutableStateOf(false) }

@@ -445,6 +445,13 @@ pub struct Persisted {
     pub live_channel_sort: ChannelSort,
     /// Movies and series as a column of rows instead of a grid of posters. Each device keeps its own.
     pub posters_as_list: bool,
+    /// Home as the rail, header, and rows (the Modern Home Screen) instead of the classic tiles.
+    /// Each device keeps its own, and every device starts on the classic one (#106).
+    pub modern_home: bool,
+    /// The Modern Home Screen's rows as the viewer set them in Customize Home Screen (#105), by
+    /// playlist id. A playlist without one shows the default. For the Sync Hub's playlists it
+    /// travels with the open profile (`PlaylistDoc::home`), as favourites do.
+    pub home_choices: HashMap<String, HomeChoice>,
     /// How Movies and Series order a category's titles. Each device keeps its own.
     pub title_order: crate::browse::TitleOrder,
     /// Auto Play Next (#59): about two minutes before an episode ends, Up next counts down and
@@ -484,6 +491,66 @@ pub struct Persisted {
     /// and leaves this empty.
     pub saved_items: Vec<SavedItem>,
     pub sync: SyncSettings,
+}
+
+/// The Modern Home Screen's rows for one playlist, as chosen in Customize Home Screen (#105).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HomeChoice {
+    /// The order of the LiveTV, Movies, and Series rows. Any left out follow in that order.
+    pub sections: Vec<ItemKind>,
+    /// Movies' categories on Home, by name, in order, at most `HOME_CATEGORIES`. Empty picks
+    /// them at random from the first `HOME_CATEGORY_POOL`.
+    pub movie: Vec<String>,
+    /// As `movie`, for Series.
+    pub series: Vec<String>,
+}
+
+/// Categories of each of Movies and Series on the Modern Home Screen (#105).
+pub const HOME_CATEGORIES: usize = 3;
+/// Home's categories are picked at random from this many at the top of the category list.
+pub const HOME_CATEGORY_POOL: usize = 10;
+
+impl HomeChoice {
+    /// The three sections in the viewer's order, any not named after the rest in the usual order.
+    pub fn section_order(&self) -> Vec<ItemKind> {
+        let mut order: Vec<ItemKind> = Vec::new();
+        for kind in self.sections.iter().chain(&[ItemKind::Live, ItemKind::Movie, ItemKind::Series]) {
+            if !order.contains(kind) {
+                order.push(*kind);
+            }
+        }
+        order
+    }
+
+    /// The categories chosen for one section; empty for Live TV, whose row is its favourites.
+    pub fn categories(&self, kind: ItemKind) -> &[String] {
+        match kind {
+            ItemKind::Movie => &self.movie,
+            ItemKind::Series => &self.series,
+            ItemKind::Live => &[],
+        }
+    }
+}
+
+impl Persisted {
+    /// The open playlist's Home choice, or the default.
+    pub fn home_choice(&self) -> HomeChoice {
+        self.playlists.get(self.active_playlist).and_then(|playlist| self.home_choices.get(&playlist.id)).cloned().unwrap_or_default()
+    }
+
+    /// Sets the open playlist's Home choice. The default is not kept.
+    pub fn set_home_choice(&mut self, mut choice: HomeChoice) {
+        let Some(id) = self.playlists.get(self.active_playlist).map(|playlist| playlist.id.clone()) else { return };
+        choice.movie.truncate(HOME_CATEGORIES);
+        choice.series.truncate(HOME_CATEGORIES);
+        choice.sections = choice.section_order();
+        if choice.sections == HomeChoice::default().section_order() && choice.movie.is_empty() && choice.series.is_empty() {
+            self.home_choices.remove(&id);
+        } else {
+            self.home_choices.insert(id, choice);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -627,6 +694,8 @@ impl Default for Persisted {
             live_stream_format: StreamFormat::Default,
             live_channel_sort: ChannelSort::Default,
             posters_as_list: false,
+            modern_home: false,
+            home_choices: HashMap::new(),
             title_order: crate::browse::TitleOrder::default(),
             auto_play_next: false,
             auto_update: AutoUpdate::Daily,

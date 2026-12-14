@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Modifier
 import android.os.Process
 import android.os.SystemClock
@@ -23,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -306,6 +308,8 @@ private fun App(store: PlaylistStore) {
     var profile by remember { mutableStateOf(store.currentProfile()) }
     // Counts changes to "Skip profiles screen", so Settings reads it again.
     var skipChanges by remember { mutableIntStateOf(0) }
+    // Home's layout on a TV, chosen in Settings (#106): the classic tiles, or the rail and rows. Phones and tablets keep the classic Home.
+    var modernHome by remember { mutableStateOf(store.modernHome()) }
     // Sends the open profile's changes and takes the hub's merged copy. Lists reload if it changed.
     val syncProfile = {
         scope.launch {
@@ -505,7 +509,44 @@ private fun App(store: PlaylistStore) {
             // Checks the hub, which also brings this profile's latest copy.
             syncKick++
         }
-    } else if (showScreens) CompositionLocalProvider(LocalProfileBadge provides badge, LocalBack provides pop.takeIf { stack.size > 1 }) { when (val route = stack.last()) {
+    }
+    // The Modern Interface keeps the rail on the screens it opens (#108). Each replaces whatever
+    // is above Home, so Back from any of them goes to Home, as from the classic sections.
+    val railed = modernHome && tv
+    val railTo = { route: Route ->
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        push(route)
+    }
+    val railHome = { while (stack.size > 1) pop() }
+    val railResumable by produceState(false, railed, stack.lastOrNull(), session.ready) {
+        value = railed && session.ready && withContext(Dispatchers.IO) { runCatching { store.resumeRows() }.getOrDefault(emptyList()) }.isNotEmpty()
+    }
+    fun railActions(onSection: (Kind) -> Unit) = RailActions(
+        playlistName = session.name,
+        expires = store.playlists().firstOrNull { it.active }?.expires ?: session.expires,
+        resumable = railResumable,
+        onSearch = {
+            railHome()
+            session.search.pageOpen = true
+        },
+        onHome = railHome,
+        onSection = onSection,
+        onCatchUp = { railTo(Route.CatchUp()) },
+        onFavourites = { railTo(Route.Favourites()) },
+        onPlaylists = { railTo(Route.Playlists()) },
+        onSettings = { railTo(Route.Settings()) },
+        onUpdate = { push(Route.Page(SettingsPage.Update)) },
+    )
+    val railSection: (Kind) -> Unit = { kind ->
+        session.browse = newBrowseStates()
+        session.browse.getValue(kind).enterTitles = true
+        railTo(Route.Browse(kind))
+    }
+    @Composable
+    fun Railed(place: RailPlace, focus: FocusMemory, content: @Composable () -> Unit) {
+        if (railed) WithRail(place, railActions(railSection), focus, content = content) else content()
+    }
+    if (showScreens && !choosingProfile) CompositionLocalProvider(LocalProfileBadge provides badge, LocalBack provides pop.takeIf { stack.size > 1 }) { when (val route = stack.last()) {
         is Route.Home -> {
             // A new install, or one whose playlists were all removed (#75).
             var askFirst by remember { mutableStateOf(false) }
@@ -522,7 +563,41 @@ private fun App(store: PlaylistStore) {
                 },
                 onNo = { askFirst = false },
             )
-            HomeScreen(
+            val onSection: (Kind) -> Unit = {
+                session.browse = newBrowseStates()
+                session.browse.getValue(it).enterTitles = true
+                push(Route.Browse(it))
+            }
+            // The rail, header, and rows (docs/plans/OpenIPTV.md) when Settings chose the Modern Home Screen.
+            if (modernHome && tv) NewHomeScreen(
+                store = store,
+                search = session.search,
+                focus = route.focus,
+                playlistName = session.name,
+                expires = store.playlists().firstOrNull { it.active }?.expires ?: session.expires,
+                status = session.problem ?: session.syncMessage ?: if (session.opening) "Loading playlist..." else null,
+                statusIsProblem = session.problem != null,
+                ready = session.ready,
+                onRetry = { openActive() },
+                onSection = onSection,
+                // A category row's View All opens its section on that category.
+                onCategory = { category ->
+                    session.browse = newBrowseStates()
+                    session.browse.getValue(category.kind).category = category
+                    push(Route.Browse(category.kind))
+                },
+                onFound = {
+                    session.browse = newBrowseStates()
+                    push(Route.Browse(it))
+                },
+                onOpen = openItem,
+                onResume = resume,
+                onSettings = { push(Route.Settings()) },
+                onPlaylists = { push(Route.Playlists()) },
+                onCatchUp = { push(Route.CatchUp()) },
+                onFavourites = { push(Route.Favourites()) },
+                onUpdate = { push(Route.Page(SettingsPage.Update)) },
+            ) else HomeScreen(
                 store = store,
                 search = session.search,
                 focus = route.focus,
@@ -552,35 +627,27 @@ private fun App(store: PlaylistStore) {
                 onUpdate = { push(Route.Page(SettingsPage.Update)) },
             )
         }
-        is Route.Browse -> BrowseScreen(
-            store = store,
-            kind = route.kind,
-            states = session.browse,
-            search = session.search,
-            focus = route.focus,
-            time24h = time24h,
-            onSection = { kind ->
-                stack[stack.lastIndex] = Route.Browse(kind)
-            },
-            onSettings = { push(Route.Settings()) },
-            onPlaylists = { push(Route.Playlists()) },
-            onHome = { pop() },
-            onOpen = openItem,
-            onArchive = { push(Route.Archive(it)) },
-            onGuide = { heading, channels, startRow -> push(Route.Guide(heading, channels, startRow)) },
-            askPin = askPin,
-        )
+        is Route.Browse -> {
+            val onSection = { kind: Kind -> stack[stack.lastIndex] = Route.Browse(kind) }
+            // With the rail, each section is a new screen that starts on its category, so the
+            // rail closes behind the choice (#108).
+            if (railed) key(route) {
+                BrowseRoute(store, route, session, time24h, railSection, { push(it) }, pop, openItem, askPin, railActions(railSection))
+            } else BrowseRoute(store, route, session, time24h, onSection, { push(it) }, pop, openItem, askPin, null)
+        }
         is Route.Detail -> DetailScreen(store, route.item, route.focus, askPin)
-        is Route.Favourites -> FavouritesScreen(store, route.focus, openItem, askPin)
-        is Route.CatchUp -> CatchUpScreen(
-            store,
-            route.focus,
-            onOpen = resume,
-            onArchive = { push(Route.Archive(it)) },
-        )
+        is Route.Favourites -> Railed(RailPlace.Favourites, route.focus) { FavouritesScreen(store, route.focus, openItem, askPin) }
+        is Route.CatchUp -> Railed(RailPlace.CatchUp, route.focus) {
+            CatchUpScreen(
+                store,
+                route.focus,
+                onOpen = resume,
+                onArchive = { push(Route.Archive(it)) },
+            )
+        }
         is Route.Archive -> ArchiveScreen(store, route.channel, time24h, route.focus, askPin)
         is Route.Guide -> GuideScreen(store, route.heading, route.channels, route.startRow, time24h, askPin)
-        is Route.Playlists -> key(syncApplied) {
+        is Route.Playlists -> key(syncApplied) { Railed(RailPlace.Playlists, route.focus) {
             PlaylistsScreen(
                 store = store,
                 focus = route.focus,
@@ -595,9 +662,9 @@ private fun App(store: PlaylistStore) {
                 ready = session.ready,
                 problem = session.problem,
             )
-        }
+        } }
         is Route.PlaylistForm -> PlaylistFormScreen(store, route.editing, route.focus, openFromForm)
-        is Route.Settings -> SettingsScreen(
+        is Route.Settings -> Railed(RailPlace.Settings, route.focus) { SettingsScreen(
             route.focus,
             note = remember(syncApplied) { store.syncNote() },
             onPage = { push(Route.Page(it)) },
@@ -623,7 +690,12 @@ private fun App(store: PlaylistStore) {
                 store.setSkipProfileList(on)
                 skipChanges++
             },
-        )
+            modernHome = modernHome.takeIf { tv },
+            onModernHome = { on ->
+                store.setModernHome(on)
+                modernHome = on
+            },
+        ) }
         is Route.Page -> key(syncApplied) {
             SettingsPageScreen(
                 store = store,
@@ -670,3 +742,34 @@ private fun App(store: PlaylistStore) {
     if (showScreens && loadingShown) LoadingOverlay()
     if (splashShowing) SplashScreen(splashName) { splashOpacity.value }
 }
+
+/** A section, with or without the rail (#108). */
+@Composable
+private fun BrowseRoute(
+    store: PlaylistStore,
+    route: Route.Browse,
+    session: Session,
+    time24h: Boolean,
+    onSection: (Kind) -> Unit,
+    push: (Route) -> Unit,
+    pop: () -> Unit,
+    openItem: (Item) -> Unit,
+    askPin: ((Boolean) -> Unit) -> Unit,
+    rail: RailActions?,
+) = BrowseScreen(
+    store = store,
+    kind = route.kind,
+    states = session.browse,
+    search = session.search,
+    focus = route.focus,
+    time24h = time24h,
+    onSection = onSection,
+    onSettings = { push(Route.Settings()) },
+    onPlaylists = { push(Route.Playlists()) },
+    onHome = pop,
+    onOpen = openItem,
+    onArchive = { push(Route.Archive(it)) },
+    onGuide = { heading, channels, startRow -> push(Route.Guide(heading, channels, startRow)) },
+    askPin = askPin,
+    rail = rail,
+)

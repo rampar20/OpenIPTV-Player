@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::parental::{check_pin, PinCheck};
 use crate::playlist::ItemKind;
-use crate::settings::{now_ms, sync_categories, CategoryMove, CategoryPref, Persisted, PlaylistData, SavedItem, WatchEntry};
+use crate::settings::{now_ms, sync_categories, CategoryMove, CategoryPref, HomeChoice, Persisted, PlaylistData, SavedItem, WatchEntry};
 
 /// How long a removed title is remembered as removed, so that a device which last synced before
 /// the removal does not bring it back. A device offline for longer may.
@@ -81,6 +81,8 @@ pub struct PlaylistDoc {
     pub history: BTreeMap<String, Stamped<Option<WatchEntry>>>,
     /// How to list each favourite and watched title without its playlist loaded.
     pub items: BTreeMap<String, SavedItem>,
+    /// The Modern Home Screen's rows (#105). None shows the default.
+    pub home: Stamped<Option<HomeChoice>>,
 }
 
 /// One person's data, by playlist id.
@@ -206,6 +208,7 @@ fn merge_playlist(ours: &PlaylistDoc, theirs: &PlaylistDoc) -> PlaylistDoc {
         categories: ours.categories.newer(&theirs.categories),
         history,
         items,
+        home: ours.home.newer(&theirs.home),
     }
 }
 
@@ -270,7 +273,10 @@ pub fn capture(state: &Persisted, base: &ProfileDoc, now: u64) -> ProfileDoc {
     for id in hub_playlists(state) {
         let data = data_of(state, &id);
         let base = base.playlists.get(&id).cloned().unwrap_or_default();
-        doc.playlists.insert(id.clone(), capture_playlist(&data, own_categories(state, &id), &base, now));
+        let mut playlist = capture_playlist(&data, own_categories(state, &id), &base, now);
+        let home = state.home_choices.get(&id).cloned();
+        playlist.home = if home == base.home.value { base.home.clone() } else { Stamped { at: now, value: home } };
+        doc.playlists.insert(id.clone(), playlist);
     }
     doc
 }
@@ -317,7 +323,7 @@ fn capture_playlist(data: &PlaylistData, own: bool, base: &PlaylistDoc, now: u64
     }
     let mut items = base.items.clone();
     items.extend(data.saved_items.iter().map(|item| (item.id.clone(), item.clone())));
-    let mut doc = PlaylistDoc { favorites, categories, history, items };
+    let mut doc = PlaylistDoc { favorites, categories, history, items, home: base.home.clone() };
     tidy(&mut doc, now);
     doc
 }
@@ -357,6 +363,14 @@ fn load_playlist(state: &mut Persisted, id: &str, profile: PlaylistDoc) -> bool 
     history.sort_by_key(|entry| entry.updated_at);
     data.watch_history = history;
     data.saved_items = profile.items.values().cloned().collect();
+    match profile.home.value.clone() {
+        Some(home) => {
+            state.home_choices.insert(id.clone(), home);
+        }
+        None => {
+            state.home_choices.remove(&id);
+        }
+    }
     let was_own = own_categories(state, &id);
     match profile.categories.value {
         Some(own) => {
@@ -963,6 +977,30 @@ mod tests {
         assert!(received(&mut pc, "a", doc).fetch);
         assert!(!pc.categories_are_own("hub"));
         assert!(pc.sync.client.as_ref().unwrap().revision.is_empty(), "the hub's order comes with the next fetch");
+    }
+
+    /// Customize Home Screen's choice roams with the profile, and the device's own comes back
+    /// when no profile is open (#105).
+    #[test]
+    fn the_home_screens_rows_roam_with_the_profile() {
+        let choice = HomeChoice { sections: vec![ItemKind::Series, ItemKind::Movie, ItemKind::Live], movie: vec!["Action".into()], series: vec![] };
+        let mut tv = device();
+        tv.home_choices.insert("hub".into(), HomeChoice { movie: vec!["Mine".into()], ..HomeChoice::default() });
+        heard(&mut tv, Some(profiles()));
+        pick(&mut tv, "a", "");
+        assert!(!tv.home_choices.contains_key("hub"), "the profile's rows, not the device's");
+        tv.home_choices.insert("hub".into(), choice.clone());
+        let doc = outgoing(&mut tv).unwrap().doc;
+        assert_eq!(doc.playlists["hub"].home.value.as_ref(), Some(&choice));
+
+        let mut pc = device();
+        heard(&mut pc, Some(profiles()));
+        pc.sync.profiles.docs.insert("a".into(), doc);
+        pick(&mut pc, "a", "");
+        assert_eq!(pc.home_choices.get("hub"), Some(&choice));
+
+        heard(&mut tv, None);
+        assert_eq!(tv.home_choices["hub"].movie, ["Mine"], "the device's own rows come back");
     }
 
     #[test]
