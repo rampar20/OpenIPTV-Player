@@ -591,6 +591,10 @@ private fun App(store: PlaylistStore) {
                     push(Route.Browse(it))
                 },
                 onOpen = openItem,
+                onPlayChannel = { channel, channels ->
+                    val play = { playTitle(context, channel, channels = channels) }
+                    if (channel.blocked) askPin { open -> if (open) play() } else play()
+                },
                 onResume = resume,
                 onSettings = { push(Route.Settings()) },
                 onPlaylists = { push(Route.Playlists()) },

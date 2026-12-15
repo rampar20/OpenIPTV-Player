@@ -184,6 +184,8 @@ internal fun NewHomeScreen(
     onCategory: (Category) -> Unit,
     onFound: (Kind) -> Unit,
     onOpen: (Item) -> Unit,
+    /** A favourite channel plays full screen at once, its row the list channel keys step through (#109). */
+    onPlayChannel: (Item, List<Item>) -> Unit,
     onResume: (ResumeRow) -> Unit,
     onSettings: () -> Unit,
     onPlaylists: () -> Unit,
@@ -234,7 +236,6 @@ internal fun NewHomeScreen(
         }
     }
     var railHasFocus by remember { mutableStateOf(false) }
-    val railHome = focus.of("rail-home")
     // The first row with cards, once every row above it has loaded: a category fetched later than
     // the one under it would otherwise leave focus on the second row.
     val firstRow = rows?.let { all ->
@@ -251,8 +252,7 @@ internal fun NewHomeScreen(
     if (changes > 0 && !customizing) key("customized-$changes") { RestoreFocus(focus, "$CUSTOMIZE_ROW/view-all") }
     // Kept here rather than in the rows, so Home is where it was after Customize Home Screen.
     val rowsState = rememberLazyListState()
-    // Back opens the rail first; Back in the rail asks to quit, as Home does now.
-    BackHandler(enabled = !railHasFocus && !search.pageOpen) { railHome.tryFocus() }
+    // Back on Home asks to quit, wherever focus is (#110): Left opens the rail.
 
     if (customizing) {
         CustomizeHomePage(store, focus) {
@@ -304,7 +304,7 @@ internal fun NewHomeScreen(
                     card == null && row.category != null -> onCategory(row.category)
                     card == null -> row.viewAll?.let(onSection)
                     card.resume != null -> onResume(card.resume)
-                    card.item.kind == Kind.LIVE -> onSection(Kind.LIVE)
+                    card.item.kind == Kind.LIVE -> onPlayChannel(card.item, cardsOf(row).map { it.item })
                     else -> onOpen(card.item)
                 }
             }

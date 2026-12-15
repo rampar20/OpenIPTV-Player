@@ -148,7 +148,10 @@ internal fun SettingsScreen(
         listOf(page(SettingsPage.History), page(SettingsPage.Hide), page(SettingsPage.ClearCache), update),
     )
     Screen {
-        TopBar("Settings")
+        // The hub's note sits in the title bar, beside the title, in the hub's yellow (#111).
+        TopBar("Settings") {
+            note?.let { Text("-  $it", color = HubYellow, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             rows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -164,12 +167,9 @@ internal fun SettingsScreen(
                     SlimButton("Sync", Modifier.weight(1f).remembered(focus, SettingsPage.Sync.label)) { onPage(SettingsPage.Sync) }
                     SlimButton("Backup", Modifier.weight(1f).remembered(focus, SettingsPage.Backup.label)) { onPage(SettingsPage.Backup) }
                 }
-                // Side by side, so a long note, as when the hub is away, wraps beside the check box
-                // instead of running behind it (#55).
+                // The drop-down and the check box at the right; the hub's note is in the title bar (#111).
                 Row(Modifier.weight(3f), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        note?.let { Note(it, HubYellow, maxLines = 2) }
-                    }
+                    Spacer(Modifier.weight(1f))
                     modernHome?.let { on ->
                         HomeLayoutSelect(on, Modifier.remembered(focus, "home-layout"), onModernHome)
                     }
@@ -1189,6 +1189,9 @@ private fun ParentalPage(store: PlaylistStore, focus: FocusMemory, askPin: ((Boo
     Note("Lock categories under Hide & Reorder, and single channels or titles with their Lock button.", maxLines = 2)
 }
 
+/** Room for "Interface classique", the longest of its names, and the arrow (#111). */
+private val LAYOUT_SELECT_WIDTH = 210.dp
+
 /**
  * The Home screen's layout (#106): a drop-down with Classic Home Screen and Modern Home Screen,
  * opening under it with the one in use focused, as the Genre choice does.
@@ -1203,7 +1206,7 @@ private fun HomeLayoutSelect(modern: Boolean, modifier: Modifier, onModern: (Boo
     Box {
         FocusCard(
             onClick = { open = true },
-            modifier = modifier.width(250.dp).height(height).focusRequester(button),
+            modifier = modifier.width(LAYOUT_SELECT_WIDTH).height(height).focusRequester(button),
             shape = RoundedCornerShape(10.dp),
             container = if (open) SurfaceColor else SurfaceRaised,
         ) {
@@ -1224,7 +1227,7 @@ private fun HomeLayoutSelect(modern: Boolean, modifier: Modifier, onModern: (Boo
                     chosen.tryFocus()
                 }
                 Column(
-                    Modifier.width(250.dp).background(Panel, RoundedCornerShape(8.dp)).border(1.dp, CardEdge, RoundedCornerShape(8.dp)).padding(4.dp),
+                    Modifier.width(LAYOUT_SELECT_WIDTH).background(Panel, RoundedCornerShape(8.dp)).border(1.dp, CardEdge, RoundedCornerShape(8.dp)).padding(4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     listOf(false, true).forEach { choice ->
