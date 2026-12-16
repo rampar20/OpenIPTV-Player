@@ -37,7 +37,7 @@ The user, after seeing the prototype, 2026-12-13:
    - Three Movies categories and three Series categories, picked at random from each section's first ten and shown in the category list's order, the same until the app closes.
    - A **Customize Home Screen** tile last. Its page reorders the LiveTV, Movies, and Series groups and chooses up to three categories of each, in order, or Pick at Random. Kept per playlist (`Persisted::home_choices`, `HomeChoice`); for the Sync Hub's playlists it travels with the open profile (`PlaylistDoc::home`, newer wins), as favourites do, so a profile's choice reaches its other players. Without profiles it stays on the device.
 5. **The header rotates** random movies and series from the rows on Home until the viewer moves, then follows the focused card for 15 seconds before rotating again (#105). Its backdrop is drawn whole at 16:9, under the first row, rather than cut to the header's height.
-6. **Search is its own page,** as on Wholphin: voice and keyboard buttons, with small posters under each section's heading.
+6. **Search is its own page,** as on Wholphin: a keyboard button, with small posters under each section's heading (voice search was removed in 0.2.9 at the user's request: it did not work properly).
 7. **No OpenMediaTV.** The Jellyfin mode planned on 2026-12-12 is dropped: OpenIPTV remains an IPTV app only. Its plan was removed from `docs/plans/` (it remains in git history).
 8. **Both interfaces stay**, and the viewer chooses in Settings' drop-down: **Classic Interface** (the default, #106) or **Modern Interface** (#108), kept per device (`Persisted::modern_home`), not synced.
 9. **The Modern Interface keeps the rail** (#108) on LiveTV, Movies, Series, Catch Up, Favourites, Playlists, and Settings (`WithRail`), with the open one marked; the sections' top bar loses its LiveTV, Movies, and Series pills and its Settings and Playlists buttons, and names the section instead. Each rail item replaces whatever is above Home, so Back goes to Home. Left from a section's categories and Back from them go to its rail item, as they went to its pill; Right from the rail goes to the category in use, or to where the viewer was on the page. Details, the guide, archives, players, and Settings' own pages have no rail.
@@ -105,7 +105,7 @@ Phase 1 moves the row list into a small `home_rows` in core, so the desktop and 
 
 ### Search page
 
-The rail's Search opens a page of its own: the search box with a microphone button (Android's speech recogniser, where the device has one) and a keyboard button. Results show under LiveTV, Movies, and Series headings as small posters (up to 30 each), with View All opening the section filtered. Back closes it and ends the search.
+The rail's Search opens a page of its own: the search box with a keyboard button (the microphone button went in 0.2.9 at the user's request: voice search did not work properly). Results show under LiveTV, Movies, and Series headings as small posters (up to 30 each), with View All opening the section filtered. Back closes it and ends the search.
 
 ### What moves
 
@@ -129,7 +129,7 @@ Each phase ends with the app run on the TV emulator and at least one real TV, an
 
 **Phase 1: Android TV, finished.**
 - `home_rows` in core.
-- Every item in "What moves" checked, with Favourite Channels, a category's View All, voice search, and the keyboard button tried.
+- Every item in "What moves" checked, with Favourite Channels, a category's View All, and the keyboard button tried.
 - Focus, Back, and quitting checked on the emulator, the Mi Box, the Shield, and a Chromecast HD (the slowest).
 
 **Phase 2: Desktop.**

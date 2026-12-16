@@ -1594,6 +1594,22 @@ function nativeHls(video) {
   return video.canPlayType('application/vnd.apple.mpegurl') !== '' && !window.MediaSource && !window.ManagedMediaSource;
 }
 
+
+/** Whether an audio track is English, by its language code or its name (#113). */
+function isEnglish(lang, name) {
+  return /^en(g)?([-_]|$)/i.test(lang || '') || /english/i.test(name || '');
+}
+
+/** Plays a file's English audio track when it has several and one is English. */
+function englishAudio(video) {
+  const tracks = video.audioTracks;
+  if (!tracks || tracks.length < 2) return;
+  const all = Array.from(tracks);
+  const english = all.findIndex((track) => isEnglish(track.language, track.label));
+  if (english < 0 || all[english].enabled) return;
+  all.forEach((track, index) => { track.enabled = index === english; });
+}
+
 class Player {
   constructor(video, say) {
     this.video = video;
@@ -1649,12 +1665,19 @@ class Player {
           else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) engine.recoverMediaError();
           else this.say('This stream will not play in this browser.', true);
         });
+        // English plays whenever a title has it, not its first track (#113).
+        engine.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_, data) => {
+          const english = (data.audioTracks || []).findIndex((track) => isEnglish(track.lang, track.name));
+          if (english >= 0 && engine.audioTrack !== english) engine.audioTrack = english;
+        });
         engine.loadSource(src);
         engine.attachMedia(video);
         this.start(video);
         return;
       }
     }
+    // Safari lists a file's audio tracks; English plays when there is one (#113).
+    video.addEventListener('loadedmetadata', () => englishAudio(video), { once: true });
     video.src = src;
     video.onerror = () => this.say(this.info?.live
       ? 'This channel will not play here.'

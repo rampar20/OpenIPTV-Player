@@ -341,6 +341,14 @@ pub struct MovieDetails {
     pub genres: Vec<String>,
 }
 
+/// One language a title's audio drop-down offers (#113).
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct AudioLanguage {
+    pub code: String,
+    /// The language's own name.
+    pub label: String,
+}
+
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct Item {
     pub id: String,
@@ -2128,6 +2136,33 @@ impl PlaylistStore {
     /// How Movies and Series order a category's titles on this device.
     pub fn title_order(&self) -> TitleOrder {
         self.saved.lock().expect("library").state.title_order.into()
+    }
+
+    /// The language a title plays in (#113): the viewer's choice on its details page, else English.
+    /// A series' episodes go by the series' id.
+    pub fn audio_choice(&self, id: String) -> String {
+        self.saved.lock().expect("library").state.audio_choice(&id)
+    }
+
+    /// The languages a title's details page offers, English first: those the player found in it
+    /// when it last played. Fewer than two, no choice.
+    pub fn audio_languages(&self, id: String) -> Vec<AudioLanguage> {
+        let saved = self.saved.lock().expect("library");
+        saved.state.audio_options(&id).into_iter().map(|code| AudioLanguage { label: openiptv_core::audio::label_of(&code), code }).collect()
+    }
+
+    pub fn choose_audio(&self, id: String, code: String) {
+        let mut saved = self.saved.lock().expect("library");
+        saved.state.choose_audio(&id, &code);
+        self.save(&mut saved);
+    }
+
+    /// The player found these audio languages in a title, as the player names them ("en", "ukr").
+    pub fn saw_audio_languages(&self, id: String, languages: Vec<String>) {
+        let mut saved = self.saved.lock().expect("library");
+        if saved.state.saw_audio(&id, &languages) {
+            self.save(&mut saved);
+        }
     }
 
     pub fn set_title_order(&self, order: TitleOrder) {

@@ -167,7 +167,22 @@ class PlayerActivity : ComponentActivity() {
             if (tracks.containsType(C.TRACK_TYPE_AUDIO) && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
                 Toast.makeText(this@PlayerActivity, tr("This device cannot play this title's sound format"), Toast.LENGTH_LONG).show()
             }
+            rememberAudioLanguages(tracks)
         }
+    }
+
+    /**
+     * The languages of a film's or series' audio tracks, so its details page offers them next
+     * time (#113): panels seldom say, and an episode's info names only its first track.
+     */
+    private fun rememberAudioLanguages(tracks: Tracks) {
+        val item = session?.item?.takeIf { it.kind != Kind.LIVE } ?: return
+        val languages = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+            .flatMap { group -> (0 until group.length).mapNotNull { group.getTrackFormat(it).language } }
+            .distinct()
+        if (languages.size < 2) return
+        val store = openIptvApp().store
+        openIptvApp().scope.launch(Dispatchers.IO) { store.sawAudioLanguages(item.id, languages) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -471,8 +486,11 @@ class PlayerActivity : ComponentActivity() {
                 view.player = exo
                 // Subtitles start off, even a track the video marks as its default. The
                 // subtitle button turns them on for this video.
+                // The language chosen on the title's details page plays, else English (#113).
+                val audio = session?.item?.takeIf { it.kind != Kind.LIVE }?.let { openIptvApp().store.audioChoice(it.id) } ?: AUDIO_PREFERRED
                 exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .setPreferredAudioLanguages(audio, AUDIO_PREFERRED)
                     .build()
                 // Debug builds log each track's format and whether this device can play it.
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {

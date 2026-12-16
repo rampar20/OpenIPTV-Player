@@ -45,6 +45,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -107,6 +108,7 @@ import uniffi.openiptv_mobile.PlaylistStore
 import uniffi.openiptv_mobile.Programme
 import uniffi.openiptv_mobile.ResumeRow
 import uniffi.openiptv_mobile.Season
+import uniffi.openiptv_mobile.AudioLanguage
 import uniffi.openiptv_mobile.SectionFound
 import uniffi.openiptv_mobile.SeriesDetails
 
@@ -590,6 +592,9 @@ internal fun DetailScreen(store: PlaylistStore, item: Item, focus: FocusMemory, 
     var showInfo by remember { mutableStateOf(false) }
     // Where the picked episode stopped, for Resume and Start Over as a movie has (#41).
     val episodeResumeAt = remember(returned, marks, episode) { episode?.let { store.resumePosition("${item.id}|${it.code}") } }
+    // The languages this title's audio comes in, read again after playing, which finds them (#113).
+    val audioLanguages = remember(returned) { store.audioLanguages(item.id) }
+    var audioChoice by remember(returned) { mutableStateOf(store.audioChoice(item.id)) }
     val watched = remember(returned, marks, details) {
         store.isWatched(item.id, if (isSeries && allEpisodes.isNotEmpty()) allEpisodes.size.toUInt() else null)
     }
@@ -755,6 +760,13 @@ internal fun DetailScreen(store: PlaylistStore, item: Item, focus: FocusMemory, 
             ) { PlayIcon() }
             if (resumeAt != null) {
                 SmallRevealButton("over", "Restart", reveal, Modifier.remembered(focus, "over"), { guarded { playTitle(context, item) } }) { RestartIcon(18.dp) }
+            }
+        }
+        // The audio languages, once playing it has found more than one (#113).
+        if (audioLanguages.size > 1) {
+            AudioSelect(audioLanguages, audioChoice, reveal, Modifier.remembered(focus, "audio")) { code ->
+                store.chooseAudio(item.id, code)
+                audioChoice = code
             }
         }
         RevealButton("watched", if (watched) "Mark Unwatched" else "Mark Watched", reveal, Modifier.remembered(focus, "watched"), onClick = {
@@ -959,6 +971,61 @@ private fun CastTile(name: String, photo: String?) {
             textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xBE000000)).padding(horizontal = 6.dp, vertical = 5.dp),
         )
+    }
+}
+
+/**
+ * The title's audio languages (#113): a round speaker button whose word, "Audio - English",
+ * slides out as the others' do, and OK opens the languages beneath it.
+ */
+@Composable
+private fun AudioSelect(languages: List<AudioLanguage>, chosen: String, group: RevealGroup, modifier: Modifier, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val current = remember { FocusRequester() }
+    val shown = languages.firstOrNull { it.code == chosen } ?: languages.first()
+    Box {
+        RevealButton("audio", tf("Audio - {language}", "language" to shown.label), group, modifier, onClick = { open = true }) { SpeakerIcon() }
+        if (open) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, with(LocalDensity.current) { 48.dp.roundToPx() }),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                LaunchedEffect(Unit) {
+                    withFrameNanos {}
+                    current.tryFocus()
+                }
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .width(200.dp)
+                        .heightIn(max = 240.dp)
+                        .background(Panel, RoundedCornerShape(8.dp))
+                        .border(1.dp, CardEdge, RoundedCornerShape(8.dp))
+                        .padding(4.dp),
+                ) {
+                    items(languages, key = { it.code }) { language ->
+                        val selected = language.code == shown.code
+                        FocusCard(
+                            onClick = {
+                                open = false
+                                onPick(language.code)
+                            },
+                            modifier = Modifier.fillMaxWidth().height(38.dp).then(if (selected) Modifier.focusRequester(current) else Modifier),
+                            shape = RoundedCornerShape(6.dp),
+                            container = if (selected) Teal else Panel,
+                            focused = if (selected) TealFocused else SurfaceRaised,
+                            edge = Panel,
+                            focusScale = 1f,
+                        ) {
+                            // A language's own name, never translated.
+                            androidx.tv.material3.Text(language.label, fontSize = 15.sp, color = Color.White, maxLines = 1, modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

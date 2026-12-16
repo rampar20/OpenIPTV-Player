@@ -4,6 +4,7 @@
 //! supply playlists they are authorized to use.
 
 pub mod about;
+pub mod audio;
 pub mod backup;
 pub mod browse;
 pub mod catchup;

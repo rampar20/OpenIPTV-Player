@@ -406,6 +406,11 @@ pub fn player_html(url: &str, title: &str, live: bool, start_at: f64) -> String 
       liveWindow = null;
       subsPicked = false;
       detach(art);
+      if (video.audioTracks && !video.openiptvEnglish) {
+        video.openiptvEnglish = true;
+        video.audioTracks.addEventListener("addtrack", function () { englishAudio(video); });
+        video.addEventListener("loadedmetadata", function () { englishAudio(video); });
+      }
       if (video.textTracks && !video.openiptvSubsOff) {
         video.openiptvSubsOff = true;
         video.textTracks.addEventListener("addtrack", function () { subsOff(video); });
@@ -422,6 +427,20 @@ pub fn player_html(url: &str, title: &str, live: bool, start_at: f64) -> String 
         video.src = url;
         kick(video);
       }
+    }
+    /* English plays whenever a title has it, not the file's first track (#113). */
+    function isEnglish(lang, name) {
+      return /^en(g)?([-_]|$)/i.test(lang || "") || /english/i.test(name || "");
+    }
+    function englishAudio(video) {
+      var tracks = video.audioTracks;
+      if (!tracks || tracks.length < 2) return;
+      var english = -1;
+      for (var i = 0; i < tracks.length; i++) {
+        if (english < 0 && isEnglish(tracks[i].language, tracks[i].label)) english = i;
+      }
+      if (english < 0 || tracks[english].enabled) return;
+      for (var n = 0; n < tracks.length; n++) tracks[n].enabled = n === english;
     }
     function kick(video) {
       if (userPaused) return;
@@ -474,6 +493,15 @@ pub fn player_html(url: &str, title: &str, live: bool, start_at: f64) -> String 
         streamLive = true;
         var first = data.details.fragments[0];
         if (first) liveWindow = { start: first.start, end: data.details.edge };
+      });
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, function (_evt, data) {
+        var tracks = (data && data.audioTracks) || [];
+        for (var i = 0; i < tracks.length; i++) {
+          if (isEnglish(tracks[i].lang, tracks[i].name)) {
+            if (hls.audioTrack !== i) hls.audioTrack = i;
+            return;
+          }
+        }
       });
       hls.on(Hls.Events.MANIFEST_PARSED, kickVideo);
       hls.on(Hls.Events.FRAG_BUFFERED, kickVideo);

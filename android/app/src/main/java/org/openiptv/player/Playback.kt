@@ -67,8 +67,15 @@ internal fun buildPlayer(context: Context, userAgent: String?, referrer: String?
         .setMediaSourceFactory(DefaultMediaSourceFactory(http))
         .setLivePlaybackSpeedControl(catchUp)
         .build()
-        .also { it.addListener(HoldWhereResumed(it)) }
+        .also {
+            it.addListener(HoldWhereResumed(it))
+            // English plays whenever the stream has it, not the file's first track (#113).
+            it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(AUDIO_PREFERRED).build()
+        }
 }
+
+/** What plays when the viewer has chosen no language, as core's `audio::PREFERRED`. */
+internal const val AUDIO_PREFERRED = "en"
 
 /** The most a live channel speeds up to get back to its usual distance from live. */
 private const val LIVE_CATCH_UP_SPEED = 1.04f

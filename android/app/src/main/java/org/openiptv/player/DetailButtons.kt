@@ -179,3 +179,24 @@ internal fun EyeIcon(watched: Boolean, size: Dp = 22.dp) {
         }
     }
 }
+
+/** A speaker with two sound waves: the title's audio language (#113). */
+@Composable
+internal fun SpeakerIcon(size: Dp = 22.dp, color: Color = Color.White) {
+    Canvas(Modifier.size(size)) {
+        val u = unit(22f)
+        val body = Path().apply {
+            moveTo(3f * u, 8.5f * u)
+            lineTo(7f * u, 8.5f * u)
+            lineTo(11.5f * u, 4.5f * u)
+            lineTo(11.5f * u, 17.5f * u)
+            lineTo(7f * u, 13.5f * u)
+            lineTo(3f * u, 13.5f * u)
+            close()
+        }
+        drawPath(body, color, style = Stroke(width = 1.7f * u, join = StrokeJoin.Round))
+        val wave = Stroke(width = 1.7f * u, cap = StrokeCap.Round)
+        drawArc(color, startAngle = -45f, sweepAngle = 90f, useCenter = false, topLeft = Offset(9.5f * u, 7f * u), size = Size(8f * u, 8f * u), style = wave)
+        drawArc(color, startAngle = -50f, sweepAngle = 100f, useCenter = false, topLeft = Offset(8f * u, 3.5f * u), size = Size(15f * u, 15f * u), style = wave)
+    }
+}

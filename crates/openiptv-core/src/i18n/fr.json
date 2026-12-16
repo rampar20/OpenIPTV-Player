@@ -914,11 +914,8 @@
  "No port is needed for this address.": "Aucun port n'est nécessaire pour cette adresse.",
  "Favourite Channels": "Chaînes favorites",
  "Expires: {date}": "Expire le {date}",
- "Say what to search for": "Dites ce que vous cherchez",
- "Voice search is not available on this device.": "La recherche vocale n'est pas disponible sur cet appareil.",
- "Voice search": "Recherche vocale",
  "Keyboard": "Clavier",
- "Search LiveTV, Movies, and Series. Type, or press the microphone and speak.": "Recherchez dans LiveTV, Films et Séries. Tapez, ou appuyez sur le micro et parlez.",
+ "Search LiveTV, Movies, and Series.": "Recherchez dans LiveTV, Films et Séries.",
  "Now": "Maintenant",
  "Next": "Ensuite",
  "Added {date}": "Ajouté en {date}",
@@ -934,5 +931,6 @@
  "Picked at random from the first ten categories.": "Choisies au hasard parmi les dix premières catégories.",
  "+ Add Category": "+ Ajouter une catégorie",
  "Pick at Random": "Choisir au hasard",
- "Done": "Terminé"
+ "Done": "Terminé",
+ "Audio - {language}": "Audio - {language}"
 }

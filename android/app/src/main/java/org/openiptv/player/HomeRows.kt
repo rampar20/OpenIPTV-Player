@@ -78,11 +78,6 @@ import kotlinx.coroutines.sync.withLock
 import uniffi.openiptv_mobile.Category
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.animation.Crossfade
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -577,35 +572,15 @@ private fun RailAsset(name: String, tint: Color) {
 private const val SEARCH_TITLES = 30
 
 /**
- * Search, a page of its own: the box with voice and keyboard beside it, and what matches under
- * each section's heading as small posters. Asks only once the viewer has finished typing or speaking.
+ * Search, a page of its own: the box with the keyboard button beside it, and what matches under
+ * each section's heading as small posters. Asks only once the viewer has finished typing.
  */
 @Composable
 private fun SearchPage(store: PlaylistStore, search: TitleSearch, focus: FocusMemory, onFound: (Kind) -> Unit, onOpen: (Item) -> Unit, onClose: () -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
     var typing by remember { mutableStateOf(0) }
     BackHandler(onBack = onClose)
-    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!said.isNullOrBlank()) {
-            search.draft = said
-            search.apply()
-        }
-    }
-    val listenPrompt = tr("Say what to search for")
-    val listen = {
-        note = null
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, listenPrompt)
-        try {
-            speech.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            note = "Voice search is not available on this device."
-        }
-    }
     LaunchedEffect(search.query, attempt) {
         problem = null
         val query = search.query
@@ -627,14 +602,12 @@ private fun SearchPage(store: PlaylistStore, search: TitleSearch, focus: FocusMe
     RestoreFocus(focus, boxKey)
     Column(Modifier.fillMaxSize().background(Panel).padding(start = 48.dp, top = 32.dp, end = 48.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            RoundButton("Voice search", Modifier.remembered(focus, "search-voice"), onClick = listen) { MicGlyph(it) }
             RoundButton("Keyboard", Modifier.remembered(focus, "search-keys"), onClick = { typing += 1 }) { KeyboardGlyph(it) }
             SearchField("Search", search.draft, { search.draft = it }, Modifier.width(560.dp).remembered(focus, boxKey), onDone = search::apply, editRequest = typing)
         }
-        note?.let { Note(it, Muted, Modifier.padding(top = 10.dp)) }
         val titles = search.titles
         when {
-            search.query.isEmpty() -> Note("Search LiveTV, Movies, and Series. Type, or press the microphone and speak.", Muted, Modifier.padding(top = 24.dp))
+            search.query.isEmpty() -> Note("Search LiveTV, Movies, and Series.", Muted, Modifier.padding(top = 24.dp))
             problem != null -> Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Note(problem!!, Problem)
                 ActionButton("Try again", modifier = Modifier.remembered(focus, "search-retry"), onClick = { attempt += 1 })
@@ -1244,14 +1217,6 @@ private fun GearGlyph(color: Color, side: Dp = 22.dp) = Canvas(Modifier.required
     }
     drawCircle(color, radius = 6.2f * unit, center = middle, style = Stroke(2.4f * unit))
     drawCircle(color, radius = 2.2f * unit, center = middle)
-}
-
-@Composable
-private fun MicGlyph(color: Color) = Canvas(Modifier.size(24.dp)) {
-    val unit = size.width / 24f
-    drawRoundRect(color, topLeft = Offset(8.5f * unit, 2.5f * unit), size = Size(7f * unit, 12f * unit), cornerRadius = CornerRadius(3.5f * unit))
-    drawArc(color, startAngle = 0f, sweepAngle = 180f, useCenter = false, topLeft = Offset(5f * unit, 5f * unit), size = Size(14f * unit, 13f * unit), style = Stroke(2f * unit, cap = StrokeCap.Round))
-    drawLine(color, Offset(12f * unit, 18f * unit), Offset(12f * unit, 21.5f * unit), 2f * unit, StrokeCap.Round)
 }
 
 @Composable

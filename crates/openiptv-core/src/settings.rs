@@ -429,6 +429,23 @@ impl Default for SubtitleSettings {
     }
 }
 
+/// What a device knows of one title's audio languages (#113).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TitleAudio {
+    /// Language codes the player found in it, English first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<String>,
+    /// The language the viewer picked on its details page. None plays English when it has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<String>,
+    /// When this last changed, in milliseconds, so the oldest go first.
+    pub at: u64,
+}
+
+/// The most titles whose audio languages a device keeps.
+pub const MAX_TITLE_AUDIO: usize = 2_000;
+
 /// A field missing from an older file takes its default instead of failing the whole file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -460,6 +477,11 @@ pub struct Persisted {
     /// Each device keeps its own.
     #[serde(rename = "auto_play_next_episode")]
     pub auto_play_next: bool,
+    /// Audio languages by title id, a series' episodes under the series (#113): those the player
+    /// found in it, and the one the viewer chose. Each device keeps its own, the newest
+    /// `MAX_TITLE_AUDIO`. Left out of the file while empty, so older versions read it unchanged.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub title_audio: HashMap<String, TitleAudio>,
     pub auto_update: AutoUpdate,
     pub subtitles: SubtitleSettings,
     pub language: String,
@@ -534,6 +556,55 @@ impl HomeChoice {
 }
 
 impl Persisted {
+    /// The language a title plays in (#113): the viewer's choice, else English.
+    pub fn audio_choice(&self, id: &str) -> String {
+        self.title_audio.get(id).and_then(|audio| audio.chosen.clone()).unwrap_or_else(|| crate::audio::PREFERRED.to_string())
+    }
+
+    /// The languages a title's details page offers: those the player found in it, English first.
+    /// Fewer than two means there is nothing to choose.
+    pub fn audio_options(&self, id: &str) -> Vec<String> {
+        self.title_audio.get(id).map(|audio| audio.seen.clone()).unwrap_or_default()
+    }
+
+    /// Remembers the viewer's language for a title.
+    pub fn choose_audio(&mut self, id: &str, code: &str) {
+        let Some(code) = crate::audio::code_of(code) else { return };
+        let entry = self.title_audio.entry(id.to_string()).or_default();
+        entry.chosen = (code != crate::audio::PREFERRED).then(|| code.to_string());
+        entry.at = now_ms();
+        self.trim_title_audio();
+    }
+
+    /// Remembers the languages the player found in a title. True when that changed anything.
+    pub fn saw_audio(&mut self, id: &str, names: &[String]) -> bool {
+        let codes = crate::audio::ordered(names);
+        if codes.len() < 2 && !self.title_audio.contains_key(id) {
+            // One language offers no choice, and keeping it would only fill the file.
+            return false;
+        }
+        let entry = self.title_audio.entry(id.to_string()).or_default();
+        let merged = crate::audio::ordered(entry.seen.iter().chain(&codes));
+        if merged == entry.seen {
+            return false;
+        }
+        entry.seen = merged;
+        entry.at = now_ms();
+        self.trim_title_audio();
+        true
+    }
+
+    fn trim_title_audio(&mut self) {
+        if self.title_audio.len() <= MAX_TITLE_AUDIO {
+            return;
+        }
+        let mut ages: Vec<(u64, String)> = self.title_audio.iter().map(|(id, audio)| (audio.at, id.clone())).collect();
+        ages.sort();
+        for (_, id) in ages.into_iter().take(self.title_audio.len() - MAX_TITLE_AUDIO) {
+            self.title_audio.remove(&id);
+        }
+    }
+
     /// The open playlist's Home choice, or the default.
     pub fn home_choice(&self) -> HomeChoice {
         self.playlists.get(self.active_playlist).and_then(|playlist| self.home_choices.get(&playlist.id)).cloned().unwrap_or_default()
@@ -698,6 +769,7 @@ impl Default for Persisted {
             home_choices: HashMap::new(),
             title_order: crate::browse::TitleOrder::default(),
             auto_play_next: false,
+            title_audio: HashMap::new(),
             auto_update: AutoUpdate::Daily,
             subtitles: SubtitleSettings::default(),
             language: LANGUAGE.into(),
@@ -2142,5 +2214,41 @@ pub(crate) mod tests {
         assert_eq!(DateFormat::Long.show("2030-02-31"), "2030-02-31");
         let old: Persisted = serde_json::from_str("{}").unwrap();
         assert_eq!(old.date_format, DateFormat::Long);
+    }
+}
+
+#[cfg(test)]
+mod title_audio_tests {
+    use super::*;
+
+    #[test]
+    fn a_title_offers_what_the_player_found_in_it() {
+        let mut saved = Persisted::default();
+        assert_eq!(saved.audio_choice("vod-1"), "en");
+        assert!(!saved.saw_audio("vod-1", &["eng".into()]), "one language is not kept");
+        assert!(saved.title_audio.is_empty());
+        assert!(saved.saw_audio("series-7", &["ukr".into(), "eng".into(), "und".into()]));
+        assert!(!saved.saw_audio("series-7", &["en".into(), "uk".into()]), "nothing new");
+        assert_eq!(saved.audio_options("series-7"), ["en", "uk"]);
+        assert!(saved.audio_options("vod-1").is_empty());
+        saved.choose_audio("series-7", "Українська");
+        assert_eq!(saved.audio_choice("series-7"), "uk");
+        saved.choose_audio("series-7", "en");
+        assert_eq!(saved.title_audio["series-7"].chosen, None);
+        // Older versions never see the field while it is empty.
+        let empty = serde_json::to_value(Persisted::default()).unwrap();
+        assert!(empty.get("title_audio").is_none());
+    }
+
+    #[test]
+    fn the_oldest_titles_go_first() {
+        let mut saved = Persisted::default();
+        for n in 0..MAX_TITLE_AUDIO + 5 {
+            saved.title_audio.insert(format!("t{n}"), TitleAudio { seen: vec!["en".into(), "fr".into()], chosen: None, at: n as u64 });
+        }
+        saved.choose_audio("t3", "fr");
+        assert_eq!(saved.title_audio.len(), MAX_TITLE_AUDIO);
+        assert!(saved.title_audio.contains_key("t3"));
+        assert!(!saved.title_audio.contains_key("t0"));
     }
 }
