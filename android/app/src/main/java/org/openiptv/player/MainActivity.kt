@@ -522,8 +522,6 @@ private fun App(store: PlaylistStore) {
         value = railed && session.ready && withContext(Dispatchers.IO) { runCatching { store.resumeRows() }.getOrDefault(emptyList()) }.isNotEmpty()
     }
     fun railActions(onSection: (Kind) -> Unit) = RailActions(
-        playlistName = session.name,
-        expires = store.playlists().firstOrNull { it.active }?.expires ?: session.expires,
         resumable = railResumable,
         onSearch = {
             railHome()

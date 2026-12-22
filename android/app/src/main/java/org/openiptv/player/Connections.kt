@@ -69,7 +69,8 @@ internal object Connections {
                 val device = withContext(Dispatchers.IO) { app.store.streamTaken() } ?: continue
                 app.liveStream.stop()
                 taken += 1
-                notice = "Playing on another device" to tf("You started watching this playlist on {device}, so it stopped here.", "device" to device)
+                notice = if (device.isEmpty()) CLOSED_NOTICE
+                else "Playing on another device" to tf("You started watching this playlist on {device}, so it stopped here.", "device" to device)
                 onTaken?.invoke(device)
             }
         }
@@ -81,12 +82,21 @@ internal fun withConnection(context: Context, title: String, play: () -> Unit) {
     val app = context.openIptvApp()
     app.scope.launch {
         val begin = withContext(Dispatchers.IO) { app.store.beginStream(title, true) }
-        if (begin.play) play() else Connections.full = begin
+        when {
+            begin.play -> play()
+            begin.closed -> Connections.notice = CLOSED_NOTICE
+            else -> Connections.full = begin
+        }
     }
 }
 
+/** The Sync Hub's admin closed this profile's connection to the playlist (#115). */
+internal const val CLOSED_TEXT = "The Sync Hub's admin closed your connection to this playlist."
+internal val CLOSED_NOTICE = "Connection closed" to CLOSED_TEXT
+
 /** What the preview says when it could not start: it has no room for buttons. */
 internal fun fullNote(begin: StreamBegin): String {
+    if (begin.closed) return CLOSED_TEXT
     val who = begin.holders.map { it.device }.filter { it.isNotBlank() }
     val by = if (who.isEmpty()) "" else ", by ${who.joinToString(", ")}"
     return tf("{max}{by}. Choose another playlist to watch now.", "max" to connectionsInUse(begin.max), "by" to by)

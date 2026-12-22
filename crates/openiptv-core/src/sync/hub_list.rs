@@ -32,6 +32,10 @@ pub struct HubSettingsForm {
     /// As saved, "French". Missing from pages before translations, which keep the language.
     #[serde(default)]
     pub language: String,
+    /// The wait before "Are you still watching?", in minutes, 0 for the app's own (#115).
+    /// Missing from pages before 0.2.10, which keep the saved one.
+    #[serde(default)]
+    pub still_watching_minutes: Option<u32>,
 }
 
 /// A saved playlist, and whether where it reads from changed, so its categories need reading.
@@ -188,6 +192,13 @@ impl SyncPayload {
         if form.parental_enabled && form.new_pin.is_empty() && self.settings.parental_pin_hash.is_empty() {
             return Err("Choose a PIN to turn on Parental Control.".into());
         }
+        if form.still_watching_minutes.is_some_and(|minutes| minutes != 0 && !crate::settings::STILL_WATCHING_RANGE.contains(&minutes)) {
+            return Err(crate::tf!(
+                "The wait before \"Are you still watching?\" must be from {shortest} to {longest} minutes.",
+                shortest = crate::settings::STILL_WATCHING_RANGE.start(),
+                longest = crate::settings::STILL_WATCHING_RANGE.end()
+            ));
+        }
         if !SUBTITLE_SIZES.contains(&form.subtitles.size) {
             return Err(crate::tf!("Subtitle size must be from {smallest} to {largest}.", smallest = SUBTITLE_SIZES.start(), largest = SUBTITLE_SIZES.end()));
         }
@@ -201,6 +212,9 @@ impl SyncPayload {
         settings.auto_update = form.auto_update;
         settings.subtitles = form.subtitles;
         settings.parental_enabled = form.parental_enabled;
+        if let Some(minutes) = form.still_watching_minutes {
+            settings.still_watching_minutes = minutes;
+        }
         if !form.language.trim().is_empty() {
             settings.language = crate::i18n::Language::from_setting(&form.language).setting().to_string();
         }
@@ -300,7 +314,24 @@ mod tests {
             tmdb_api_key: String::new(),
             clear_tmdb: false,
             language: String::new(),
+            still_watching_minutes: None,
         }
+    }
+
+    #[test]
+    fn the_still_watching_wait_reaches_devices_and_an_old_page_keeps_it() {
+        let mut list = new_list();
+        assert!(list.apply_settings(HubSettingsForm { still_watching_minutes: Some(5), ..settings_form() }).is_err());
+        list.apply_settings(HubSettingsForm { still_watching_minutes: Some(60), ..settings_form() }).unwrap();
+        list.apply_settings(settings_form()).unwrap();
+        assert_eq!(list.settings.still_watching_minutes, 60);
+        let mut device = Persisted::default();
+        assert_eq!(device.still_watching_wait(), crate::settings::STILL_WATCHING_DEFAULT_MINUTES);
+        list.apply_to(&mut device, &[]);
+        assert_eq!(device.still_watching_wait(), 60);
+        list.apply_settings(HubSettingsForm { still_watching_minutes: Some(0), ..settings_form() }).unwrap();
+        list.apply_to(&mut device, &[]);
+        assert_eq!(device.still_watching_wait(), crate::settings::STILL_WATCHING_DEFAULT_MINUTES);
     }
 
     fn names(list: &SyncPayload, id: &str) -> Vec<String> {

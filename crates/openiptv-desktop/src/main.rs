@@ -51,6 +51,9 @@ const SPLASH_FADE_SECONDS: f32 = 0.3;
 /// How often the open profile goes to the Sync Hub and comes back merged, as on the TV (#96).
 const PROFILE_SYNC_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 const GUIDE_TIME_WIDTH: f32 = 150.0;
+/// What a viewer is told when the Sync Hub's admin closed their connection (#115).
+const CLOSED_TITLE: &str = "Connection closed";
+const CLOSED_TEXT: &str = "The Sync Hub's admin closed your connection to this playlist.";
 /// A category's first channel waits this long, so going through categories opens no streams.
 const LIVE_PREVIEW_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
 const UPDATE_FAILED: &str = "Could not update the playlist. Keeping the current list.";
@@ -2051,7 +2054,36 @@ impl OpenIptvApp {
         self.save();
     }
 
+    /// The season on screen, when the series page has its episodes (#114).
+    fn shown_season_codes(&self, item: &CatalogItem) -> Option<Vec<String>> {
+        if self.series_guide.item_id.as_deref() != Some(item.id.as_str()) {
+            return None;
+        }
+        let season = self.series_guide.seasons.get(self.series_guide.season)?;
+        Some(season.episodes.iter().map(|episode| episode.code.clone()).collect())
+    }
+
+    fn series_page_watched(&self, item: &CatalogItem) -> bool {
+        match self.shown_season_codes(item) {
+            Some(codes) => self.persist.season_watched(&item.id, &codes.iter().map(String::as_str).collect::<Vec<_>>()),
+            None => self.series_complete(&item.id),
+        }
+    }
+
     fn toggle_series_watched(&mut self, item: &CatalogItem) {
+        if let Some(codes) = self.shown_season_codes(item) {
+            let episodes: Vec<_> = self
+                .series_guide
+                .seasons
+                .iter()
+                .flat_map(|season| season.episodes.iter())
+                .map(|episode| (episode.code.clone(), episode.title.clone(), episode.image.clone()))
+                .collect();
+            let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
+            self.persist.toggle_season_watched(&item.id, &item.title, item.poster.clone(), &codes, &episodes);
+            self.save();
+            return;
+        }
         let episodes: Vec<_> = if self.series_guide.item_id.as_deref() == Some(item.id.as_str()) {
             self.series_guide
                 .seasons
@@ -2135,6 +2167,14 @@ impl OpenIptvApp {
                 self.full_note = None;
                 true
             }
+            Begin::Closed => {
+                if self.quiet_ask {
+                    self.full_note = Some(tr(CLOSED_TEXT).to_string());
+                } else {
+                    self.stream_notice = Some((CLOSED_TITLE.into(), CLOSED_TEXT.into()));
+                }
+                false
+            }
             Begin::Full { max, holders } => {
                 if self.quiet_ask {
                     self.full_note = Some(full_note(max, &holders));
@@ -2203,7 +2243,11 @@ impl OpenIptvApp {
                 self.stop_playback(ctx);
                 self.live_session = None;
             }
-            self.stream_notice = Some(("Playing on another device".into(), tf!("You started watching this playlist on {device}, so it stopped here.", device)));
+            self.stream_notice = Some(if device.is_empty() {
+                (CLOSED_TITLE.into(), CLOSED_TEXT.into())
+            } else {
+                ("Playing on another device".into(), tf!("You started watching this playlist on {device}, so it stopped here.", device))
+            });
         }
         if let Some(choice) = self.launch_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.launch_rx = None;
@@ -4897,7 +4941,7 @@ impl OpenIptvApp {
                         }
                     }
                     let watched_on = if item.kind == ItemKind::Series {
-                        self.series_complete(&item.id)
+                        self.series_page_watched(item)
                     } else {
                         self.is_completed(&item.id)
                     };

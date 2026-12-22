@@ -524,7 +524,7 @@ private fun HomeFooter(playlistName: String, expires: String, time24h: Boolean, 
 }
 
 @Composable
-private fun FooterLine(label: String, value: String) {
+internal fun FooterLine(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, fontFamily = HeavyFont, fontSize = 12.sp, color = TextColor, maxLines = 1)
         Text(value, fontFamily = HeavyFont, fontSize = 12.sp, color = Teal, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -595,8 +595,12 @@ internal fun DetailScreen(store: PlaylistStore, item: Item, focus: FocusMemory, 
     // The languages this title's audio comes in, read again after playing, which finds them (#113).
     val audioLanguages = remember(returned) { store.audioLanguages(item.id) }
     var audioChoice by remember(returned) { mutableStateOf(store.audioChoice(item.id)) }
-    val watched = remember(returned, marks, details) {
+    // The poster's tick is the whole title's; a series page's Mark Watched is the season on screen's (#114).
+    val titleWatched = remember(returned, marks, details) {
         store.isWatched(item.id, if (isSeries && allEpisodes.isNotEmpty()) allEpisodes.size.toUInt() else null)
+    }
+    val watched = remember(returned, marks, details, season) {
+        if (isSeries && season != null) store.seasonWatched(item.id, season) else titleWatched
     }
     val guarded = { action: () -> Unit ->
         if (unlocked) {
@@ -721,7 +725,7 @@ internal fun DetailScreen(store: PlaylistStore, item: Item, focus: FocusMemory, 
         Box(modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp))) {
             PosterArt(item.kind, poster, Modifier.fillMaxSize(), iconSize = 76.dp)
             if (item.locked) PosterLockMark(Modifier.align(Alignment.TopEnd).padding(6.dp))
-            if (watched) WatchedMark(Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            if (titleWatched) WatchedMark(Modifier.align(Alignment.BottomEnd).padding(8.dp))
             if (!isSeries && resumeAt != null) ContinueLabel(Modifier.align(Alignment.BottomStart).padding(6.dp))
         }
     }
@@ -770,7 +774,7 @@ internal fun DetailScreen(store: PlaylistStore, item: Item, focus: FocusMemory, 
             }
         }
         RevealButton("watched", if (watched) "Mark Unwatched" else "Mark Watched", reveal, Modifier.remembered(focus, "watched"), onClick = {
-            store.toggleWatched(item, allEpisodes)
+            if (isSeries && season != null) store.toggleSeasonWatched(item, season, allEpisodes) else store.toggleWatched(item, allEpisodes)
             ProfileNudge.changed()
             marks += 1
         }) { EyeIcon(watched) }

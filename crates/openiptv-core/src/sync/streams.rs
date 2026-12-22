@@ -20,6 +20,10 @@
 //! an account by `account_key`, a hash of its address and username, so the hub never learns
 //! the username, and two playlists with the same login count as one account.
 //!
+//! The admin may close a profile's connection to a playlist (#115): what it plays stops, as a
+//! taken one does (`Taken` with no device), and the hub refuses that profile on that account
+//! for `CLOSED_LASTS` (`Closed`), so a preview that starts by itself does not take it back.
+//!
 //! When the hub cannot be asked (none paired, away, or too old to know this), a device plays
 //! anyway. Only devices paired to the hub are counted.
 
@@ -43,6 +47,8 @@ pub const HOLD_LASTS: Duration = Duration::from_secs(35);
 const AWAY_PAUSE: Duration = Duration::from_secs(60);
 /// How long a connection stays with its user after they stop playing (#64).
 pub const IDLE_LASTS: Duration = Duration::from_secs(120);
+/// How long the hub refuses a profile on an account after the admin closed its connection (#115).
+pub const CLOSED_LASTS: Duration = Duration::from_secs(120);
 
 /// Names an account without its username: two playlists with the same login are one account.
 pub fn account_key(account: &XtreamAccount) -> String {
@@ -131,8 +137,11 @@ pub enum HoldAnswer {
     Granted,
     /// Every connection is held. These are who holds them.
     Full { max: u32, holders: Vec<StreamHolder> },
-    /// This hold was taken by the same user on another device, named here. Stop playing.
+    /// This hold was taken by the same user on another device, named here. Stop playing. No
+    /// device means the hub's admin closed it (#115).
     Taken { device: String },
+    /// The hub's admin closed this user's connection to the account a moment ago (#115).
+    Closed,
     /// The answer to `Status`.
     Status { accounts: Vec<AccountUse> },
 }
@@ -182,6 +191,17 @@ pub(super) struct Holds {
     /// Each account's limit, as the last device to hold one said, for `Status` from a device
     /// that has not opened that playlist.
     limits: HashMap<String, u32>,
+    /// (account, profile id) the admin closed, refused until the time given (#115).
+    closed: HashMap<(String, String), Instant>,
+}
+
+/// One connection a profile holds, for its editor on the admin page (#115).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UserHold {
+    pub account: String,
+    pub device: String,
+    pub title: String,
+    pub idle: bool,
 }
 
 impl Holds {
@@ -192,6 +212,9 @@ impl Holds {
         }
         if request.max > 0 {
             self.limits.insert(request.account.clone(), request.max);
+        }
+        if !asker.user.is_empty() && self.closed.contains_key(&(request.account.clone(), asker.user.to_string())) {
+            return HoldAnswer::Closed;
         }
         let holds = self.accounts.entry(request.account.clone()).or_default();
         if let Some(held) = holds.iter_mut().find(|held| held.id == request.hold && !held.idle) {
@@ -251,6 +274,40 @@ impl Holds {
         }
     }
 
+    /// The connections a profile holds, playing or idle (#115).
+    pub(super) fn of_user(&mut self, now: Instant, user: &str) -> Vec<UserHold> {
+        self.forget_old(now);
+        let mut found: Vec<UserHold> = self
+            .accounts
+            .iter()
+            .flat_map(|(account, holds)| holds.iter().map(move |held| (account, held)))
+            .filter(|(_, held)| held.user == user)
+            .map(|(account, held)| UserHold { account: account.clone(), device: held.device.clone(), title: held.title.clone(), idle: held.idle })
+            .collect();
+        found.sort_by(|a, b| (&a.account, &a.device).cmp(&(&b.account, &b.device)));
+        found
+    }
+
+    /// The admin closes a profile's connections to an account (#115): what plays hears `Taken`
+    /// with no device at its next hold, and the profile is refused there for `CLOSED_LASTS`.
+    /// True when it held any.
+    pub(super) fn close_user(&mut self, now: Instant, user: &str, account: &str) -> bool {
+        self.forget_old(now);
+        let mut closed = false;
+        if let Some(holds) = self.accounts.get_mut(account) {
+            for held in holds.iter().filter(|held| held.user == user) {
+                closed = true;
+                if !held.idle {
+                    self.taken.insert(held.id.clone(), (String::new(), now + HOLD_LASTS));
+                }
+            }
+            holds.retain(|held| held.user != user);
+        }
+        self.accounts.retain(|_, holds| !holds.is_empty());
+        self.closed.insert((account.to_string(), user.to_string()), now + CLOSED_LASTS);
+        closed
+    }
+
     /// A device that leaves or is removed holds nothing.
     pub(super) fn forget_device(&mut self, device_id: &str) {
         for holds in self.accounts.values_mut() {
@@ -276,6 +333,7 @@ impl Holds {
         }
         self.accounts.retain(|_, holds| !holds.is_empty());
         self.taken.retain(|_, (_, until)| *until > now);
+        self.closed.retain(|_, until| *until > now);
     }
 }
 
@@ -299,6 +357,8 @@ pub enum Begin {
     Play,
     /// Every connection is held, by these. The viewer is told to choose another playlist.
     Full { max: u32, holders: Vec<StreamHolder> },
+    /// The hub's admin closed this user's connection to this playlist a moment ago (#115).
+    Closed,
 }
 
 struct Held {
@@ -370,6 +430,7 @@ impl StreamSlot {
                 Begin::Play
             }
             Ok(HoldAnswer::Full { max, holders }) => Begin::Full { max, holders },
+            Ok(HoldAnswer::Closed) => Begin::Closed,
             // Not an answer to a new hold.
             Ok(HoldAnswer::Taken { .. } | HoldAnswer::Status { .. }) => Begin::Play,
             Err(_) => {
@@ -406,7 +467,8 @@ impl StreamSlot {
         self.state.lock().expect("stream slot").held.is_some()
     }
 
-    /// The device that took this one's connection, once: playing should stop and say so.
+    /// The device that took this one's connection, once: playing should stop and say so. Empty
+    /// when the hub's admin closed it (#115).
     pub fn taken(&self) -> Option<String> {
         self.state.lock().expect("stream slot").taken_by.take()
     }
@@ -437,14 +499,17 @@ impl StreamSlot {
             };
             // What plays keeps playing whatever the answer, even if the hub restarted and
             // another device was let in meanwhile, unless the same user took it elsewhere.
-            if let Ok(HoldAnswer::Taken { device }) = super::client::stream(&hub, &request) {
-                let mut state = state.lock().expect("stream slot");
-                if state.held.as_ref().is_some_and(|held| held.hold == hold) {
-                    state.held = None;
-                    state.taken_by = Some(device);
-                }
-                return;
+            let device = match super::client::stream(&hub, &request) {
+                Ok(HoldAnswer::Taken { device }) => device,
+                Ok(HoldAnswer::Closed) => String::new(),
+                _ => continue,
+            };
+            let mut state = state.lock().expect("stream slot");
+            if state.held.as_ref().is_some_and(|held| held.hold == hold) {
+                state.held = None;
+                state.taken_by = Some(device);
             }
+            return;
         });
     }
 }
@@ -570,6 +635,23 @@ mod tests {
 
     fn person<'a>(id: &'a str, name: &'a str, user: &'a str) -> Asker<'a> {
         Asker { device_id: id, device: name, user, user_name: user }
+    }
+
+    #[test]
+    fn the_admin_closes_a_profiles_connection_and_it_stays_closed_a_while() {
+        let mut holds = Holds::default();
+        let now = Instant::now();
+        assert_eq!(holds.hold(now, &person("tv", "TV", "Kid"), &ask("a", 1)), HoldAnswer::Granted);
+        assert_eq!(holds.of_user(now, "Kid").len(), 1);
+        assert!(holds.close_user(now, "Kid", "acct"));
+        assert!(holds.of_user(now, "Kid").is_empty());
+        // What played hears it was closed, then the profile is refused, even its own new ask.
+        assert_eq!(holds.hold(now, &person("tv", "TV", "Kid"), &ask("a", 1)), HoldAnswer::Taken { device: String::new() });
+        assert_eq!(holds.hold(now, &person("tv", "TV", "Kid"), &quietly("b")), HoldAnswer::Closed);
+        // Another user has the connection now.
+        assert_eq!(holds.hold(now, &person("phone", "Phone", "Parent"), &ask("c", 1)), HoldAnswer::Granted);
+        let later = now + CLOSED_LASTS + Duration::from_secs(1);
+        assert_eq!(holds.hold(later, &person("tv", "TV", "Kid"), &quietly("d")), HoldAnswer::Granted);
     }
 
     #[test]

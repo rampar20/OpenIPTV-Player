@@ -443,6 +443,23 @@ pub struct TitleAudio {
     pub at: u64,
 }
 
+/// How long live TV plays with nothing pressed before a device asks "Are you still watching?",
+/// unless the Sync Hub sets another wait (#115).
+pub const STILL_WATCHING_DEFAULT_MINUTES: u32 = 150;
+/// The waits the Sync Hub may choose, in minutes (#115).
+pub const STILL_WATCHING_RANGE: std::ops::RangeInclusive<u32> = 15..=1440;
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+impl Persisted {
+    /// The wait before "Are you still watching?", in minutes (#115).
+    pub fn still_watching_wait(&self) -> u32 {
+        if self.still_watching_minutes == 0 { STILL_WATCHING_DEFAULT_MINUTES } else { self.still_watching_minutes }
+    }
+}
+
 /// The most titles whose audio languages a device keeps.
 pub const MAX_TITLE_AUDIO: usize = 2_000;
 
@@ -497,6 +514,11 @@ pub struct Persisted {
     /// Personal TMDB key. Empty means TMDB is not used.
     #[serde(default)]
     pub tmdb_api_key: String,
+    /// How long live TV plays with nothing pressed before "Are you still watching?", in
+    /// minutes, as the Sync Hub sets it (#115). 0 is the app's own wait,
+    /// `STILL_WATCHING_DEFAULT_MINUTES`. Left out of the file while 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub still_watching_minutes: u32,
     /// Catalog item ids marked from the Live TV favourite button.
     #[serde(default)]
     pub favorite_ids: Vec<String>,
@@ -779,6 +801,7 @@ impl Default for Persisted {
             locked_items: Vec::new(),
             locked_categories: Vec::new(),
             tmdb_api_key: String::new(),
+            still_watching_minutes: 0,
             favorite_ids: Vec::new(),
             watch_history: Vec::new(),
             data_owner: None,
@@ -1020,6 +1043,62 @@ impl Persisted {
             return;
         }
         self.mark_episode_watched(series_id, series_title, poster, code, episodes);
+    }
+
+    /// Whether every episode of one season is watched, a series page's Mark Watched (#114).
+    /// `codes` is the season's episode codes; an empty season is never watched.
+    pub fn season_watched(&self, series_id: &str, codes: &[&str]) -> bool {
+        !codes.is_empty() && codes.iter().all(|code| self.episode_watched(series_id, code))
+    }
+
+    /// A series page's Mark Watched (#114): marks the season on screen watched, or not watched,
+    /// leaving the other seasons as they are. Unmarking a season of a series marked watched whole
+    /// gives each episode of the other seasons its own mark first. Marking the last unwatched
+    /// season marks the series. `season` lists that season's codes, and `episodes` is (code,
+    /// title, image) for every episode known.
+    pub fn toggle_season_watched(
+        &mut self,
+        series_id: &str,
+        series_title: &str,
+        poster: Option<String>,
+        season: &[&str],
+        episodes: &[(String, String, Option<String>)],
+    ) {
+        let entry = |code: &str| -> (String, String, Option<String>) {
+            episodes.iter().find(|episode| episode.0 == code).cloned().unwrap_or_else(|| (code.to_string(), String::new(), None))
+        };
+        let mark = |state: &mut Self, (code, title, image): (String, String, Option<String>)| {
+            state.upsert_watch(WatchEntry {
+                id: format!("{series_id}|{code}"),
+                title: format!("{series_title} - {code} {title}"),
+                kind: WatchKind::Episode,
+                parent_id: series_id.to_string(),
+                poster: image.or_else(|| poster.clone()),
+                completed: true,
+                position_secs: 0.0,
+                duration_secs: 0.0,
+                updated_at: 0,
+            });
+        };
+        if self.season_watched(series_id, season) {
+            if self.is_completed(series_id) {
+                self.watch_history.retain(|entry| entry.id != series_id);
+                for episode in episodes.iter().filter(|episode| !season.contains(&episode.0.as_str())) {
+                    if !self.is_completed(&format!("{series_id}|{}", episode.0)) {
+                        mark(self, episode.clone());
+                    }
+                }
+            }
+            let ids: HashSet<String> = season.iter().map(|code| format!("{series_id}|{code}")).collect();
+            self.watch_history.retain(|entry| !ids.contains(&entry.id));
+            return;
+        }
+        for code in season {
+            if !self.is_completed(&format!("{series_id}|{code}")) {
+                mark(self, entry(code));
+            }
+        }
+        self.complete_series_if_done(series_id, episodes.len(), series_title.to_string(), poster.clone());
     }
 
     /// Marks one episode watched, never unmarking: the resume choice's Mark as Watched (#66).
@@ -2250,5 +2329,42 @@ mod title_audio_tests {
         assert_eq!(saved.title_audio.len(), MAX_TITLE_AUDIO);
         assert!(saved.title_audio.contains_key("t3"));
         assert!(!saved.title_audio.contains_key("t0"));
+    }
+}
+
+#[cfg(test)]
+mod season_watched_tests {
+    use super::*;
+
+    fn episodes() -> Vec<(String, String, Option<String>)> {
+        ["S01E01", "S01E02", "S02E01", "S02E02"].iter().map(|code| (code.to_string(), String::new(), None)).collect()
+    }
+
+    #[test]
+    fn marking_a_season_leaves_the_others() {
+        let mut state = Persisted::default();
+        let all = episodes();
+        state.toggle_season_watched("s", "Show", None, &["S02E01", "S02E02"], &all);
+        assert!(state.season_watched("s", &["S02E01", "S02E02"]));
+        assert!(!state.episode_watched("s", "S01E01"));
+        assert!(!state.series_complete("s", Some(4)));
+        state.toggle_season_watched("s", "Show", None, &["S01E01", "S01E02"], &all);
+        assert!(state.is_completed("s"), "the last season marks the series");
+        state.toggle_season_watched("s", "Show", None, &["S01E01", "S01E02"], &all);
+        assert!(!state.is_completed("s"));
+        assert!(!state.episode_watched("s", "S01E02"));
+        assert!(state.season_watched("s", &["S02E01", "S02E02"]), "season two keeps its marks");
+    }
+
+    #[test]
+    fn unmarking_a_season_of_a_series_watched_whole_keeps_the_rest() {
+        let mut state = Persisted::default();
+        let all = episodes();
+        state.toggle_series_watched("s", "Show", None, Some(4), &[]);
+        state.toggle_season_watched("s", "Show", None, &["S01E01", "S01E02"], &all);
+        assert!(!state.is_completed("s"));
+        assert!(!state.episode_watched("s", "S01E01"));
+        assert!(state.episode_watched("s", "S02E02"));
+        assert!(!state.season_watched("s", &[]));
     }
 }

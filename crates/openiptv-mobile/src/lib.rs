@@ -500,6 +500,8 @@ pub struct StreamBegin {
     pub play: bool,
     pub max: u32,
     pub holders: Vec<StreamHolderInfo>,
+    /// The Sync Hub's admin closed this profile's connection to the playlist a moment ago (#115).
+    pub closed: bool,
 }
 
 /// Another device's hold on one of the account's connections.
@@ -839,11 +841,12 @@ impl PlaylistStore {
         };
         let Some(account) = account.filter(|_| max > 0) else {
             self.streams.end();
-            return StreamBegin { play: true, max: 0, holders: Vec::new() };
+            return StreamBegin { play: true, max: 0, holders: Vec::new(), closed: false };
         };
         let profile = core_streams::user_profile(&self.saved.lock().expect("library").state);
         match self.streams.begin(hub.as_ref(), StreamAsk { account, max, title, profile, take }) {
-            Begin::Play => StreamBegin { play: true, max, holders: Vec::new() },
+            Begin::Play => StreamBegin { play: true, max, holders: Vec::new(), closed: false },
+            Begin::Closed => StreamBegin { play: false, max, holders: Vec::new(), closed: true },
             Begin::Full { max, holders } => StreamBegin {
                 play: false,
                 max,
@@ -855,12 +858,14 @@ impl PlaylistStore {
                         title: holder.title,
                     })
                     .collect(),
+                closed: false,
             },
         }
     }
 
     /// The device that took this one's connection, once, when the same user started playing
-    /// there: what plays here should stop and say so (#40).
+    /// there: what plays here should stop and say so (#40). Empty when the Sync Hub's admin
+    /// closed it (#115).
     pub fn stream_taken(&self) -> Option<String> {
         self.streams.taken()
     }
@@ -2049,6 +2054,12 @@ impl PlaylistStore {
         self.save(&mut saved);
     }
 
+    /// Minutes of live TV with nothing pressed before "Are you still watching?", the Sync Hub's
+    /// choice or the app's own (#115).
+    pub fn still_watching_minutes(&self) -> u32 {
+        self.saved.lock().expect("library").state.still_watching_wait()
+    }
+
     /// Whether a movie, or a series with this many episodes, was watched to the end.
     pub fn is_watched(&self, id: String, episode_total: Option<u32>) -> bool {
         self.saved.lock().expect("library").state.series_complete(&id, episode_total.map(|total| total as usize))
@@ -2078,6 +2089,22 @@ impl PlaylistStore {
         } else {
             saved.state.toggle_movie_watched(&item.id, &item.title, item.poster.clone());
         }
+        self.save(&mut saved);
+    }
+
+    /// Whether every episode of the season on screen is watched (#114).
+    pub fn season_watched(&self, series_id: String, season: Season) -> bool {
+        let codes: Vec<&str> = season.episodes.iter().map(|episode| episode.code.as_str()).collect();
+        self.saved.lock().expect("library").state.season_watched(&series_id, &codes)
+    }
+
+    /// A series page's Mark Watched: the season on screen only, never the others (#114).
+    pub fn toggle_season_watched(&self, item: Item, season: Season, episodes: Vec<Episode>) {
+        let codes: Vec<&str> = season.episodes.iter().map(|episode| episode.code.as_str()).collect();
+        let known: Vec<(String, String, Option<String>)> =
+            episodes.into_iter().map(|episode| (episode.code, episode.title, episode.image)).collect();
+        let mut saved = self.saved.lock().expect("library");
+        saved.state.toggle_season_watched(&item.id, &item.title, item.poster.clone(), &codes, &known);
         self.save(&mut saved);
     }
 

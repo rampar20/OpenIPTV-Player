@@ -26,7 +26,7 @@ Some of the features include:
 * Sync Hub: backup and restore data
 * Watch (Web player) - when sync hub is enabled on Docker, the "Watch" player is enabled by default. On a desktop player it must manually enabled. Watch is automatically connected to the sync hub when enabled.
 
-**Status: Alpha.** Features are still changing, and few devices have been tested. The version is shown at the bottom of Home and Settings screens. Downloads are located on the [Releases](https://github.com/rampar20/OpenIPTV-Player/releases) page.
+**Status: Beta.** The features are settled and tested on several devices, though bugs remain. The version is shown at the bottom of Home and Settings screens. Downloads are located on the [Releases](https://github.com/rampar20/OpenIPTV-Player/releases) page.
 
 ## Screenshots
 

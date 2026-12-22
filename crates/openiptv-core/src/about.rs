@@ -4,7 +4,7 @@
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Alpha while features still change and few devices are tested, then Beta, then none.
-pub const STAGE: &str = "Alpha";
+pub const STAGE: &str = "Beta";
 
 const PAGE: &str = include_str!("about.md");
 const PAGE_FR: &str = include_str!("about.fr.md");
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn the_label_gives_the_number_and_stage() {
-        assert_eq!(version_label(), format!("Version {} Alpha", env!("CARGO_PKG_VERSION")));
+        assert_eq!(version_label(), format!("Version {} Beta", env!("CARGO_PKG_VERSION")));
     }
 
     #[test]

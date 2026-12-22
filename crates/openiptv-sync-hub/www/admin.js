@@ -464,6 +464,13 @@ function rgbColor(hex) {
   return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
 }
 
+/** The waits a TV may take before "Are you still watching?", in minutes; 0 is the app's own (#115). */
+const STILL_WATCHING = [
+  ["0", "2 hours 30 minutes (the default)"],
+  ["30", "30 minutes"], ["60", "1 hour"], ["90", "1 hour 30 minutes"], ["120", "2 hours"],
+  ["180", "3 hours"], ["240", "4 hours"], ["360", "6 hours"], ["480", "8 hours"], ["720", "12 hours"],
+];
+
 function settingsEditor(settings) {
   editor("Device Settings", [
     h("p.muted", null, "Every paired device takes these from the hub, replacing its own, including its Parental Control and PIN."),
@@ -473,6 +480,7 @@ function settingsEditor(settings) {
     choice("Time format", "time_format", [["12", "12 hour: 2:30 PM"], ["24", "24 hour: 14:30"]], settings.time_format_24h ? "24" : "12"),
     choice("Date format", "date_format", settings.date_formats, settings.date_format),
     choice("Language", "language", settings.languages, settings.language),
+    choice("Ask \"Are you still watching?\" after live TV plays untouched for", "still_watching", STILL_WATCHING, String(settings.still_watching_minutes || 0)),
     input("User agent", "user_agent", { value: settings.user_agent }),
     check("Subtitles", "subtitles_enabled", settings.subtitles.enabled),
     input("Subtitle size, 12 to 72", "subtitle_size", { type: "number", min: 12, max: 72, step: "any", value: settings.subtitles.size, required: true }),
@@ -490,6 +498,7 @@ function settingsEditor(settings) {
       time_format_24h: fields.time_format === "24",
       date_format: fields.date_format,
       language: fields.language,
+      still_watching_minutes: Number(fields.still_watching),
       live_stream_format: fields.live_stream_format,
       live_channel_sort: fields.live_channel_sort,
       auto_update: fields.auto_update,
@@ -883,6 +892,44 @@ function playlistChoice(profile) {
   return box;
 }
 
+/**
+ * The playlists' connections this profile holds now, each with Close Connection (#115): what
+ * plays stops, and the profile cannot have that playlist's connection back for two minutes.
+ */
+function connectionsBox(profile) {
+  const box = h("fieldset.devices", null, h("legend", null, "Connections"));
+  const held = profile.connections || [];
+  const problem = h("p.problem", { role: "alert" });
+  if (held.length === 0) box.append(h("p.muted", null, "Not using any playlist's connection now."));
+  held.forEach((connection) => {
+    const row = h("div.row.connection", null,
+      h("div.grow", null,
+        h("strong", null, connection.playlist || t("A playlist")),
+        h("div.muted", null, connection.idle
+          ? tf("Kept for {device} after it stopped", { device: connection.device })
+          : tf("{title} on {device}", { title: connection.title, device: connection.device }))),
+      h("button", {
+        type: "button",
+        onclick: async (event) => {
+          event.target.disabled = true;
+          problem.textContent = "";
+          try {
+            const answer = await call("POST", "profiles/close", { id: profile.id, account: connection.account });
+            row.replaceWith(h("p.muted", null, tf("Closed {playlist}'s connection.", { playlist: connection.playlist || t("A playlist") })));
+            if (answer) draw(answer);
+          } catch (error) {
+            event.target.disabled = false;
+            problem.textContent = t(error.message);
+          }
+        },
+      }, "Close Connection"));
+    box.append(row);
+  });
+  box.append(problem);
+  box.append(h("p.muted", null, "Closing a connection stops what plays on it, and this profile cannot use that playlist's connection again for two minutes."));
+  return box;
+}
+
 /** Adds or edits a profile. Turning profiles on with none saved makes the first one here. */
 function profileEditor(profile, enabling) {
   editor(enabling ? "Turn On Profiles" : profile ? `Edit ${profile.name}` : "Add Profile", [
@@ -895,6 +942,7 @@ function profileEditor(profile, enabling) {
     enabling ? null : playlistChoice(profile),
     check("Is Admin", "admin", profile ? profile.admin : false),
     h("p.muted", null, "An admin has full access to this page and to Watch. Anyone else sees this page without changing it, but can pair a device, add a playlist, and edit or remove the playlists they added."),
+    profile ? connectionsBox(profile) : null,
     check("Hide locked content", "hide_locked", profile ? profile.hide_locked : false),
     h("p.muted", null, "Locked categories and titles do not show at all on devices while this profile is open, instead of asking for the parental PIN. It needs Parental Control on with a PIN, in Device Settings. Lock categories under a playlist here, or titles on a device."),
   ], enabling ? "Turn On" : "Save", "Saving...", async (form) => {

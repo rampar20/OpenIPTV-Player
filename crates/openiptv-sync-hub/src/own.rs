@@ -91,6 +91,7 @@ fn settings_view(list: &SyncPayload) -> Value {
         "parental_enabled": settings.parental_enabled,
         "pin_set": !settings.parental_pin_hash.is_empty(),
         "tmdb_set": !settings.tmdb_api_key.is_empty(),
+        "still_watching_minutes": settings.still_watching_minutes,
         // Each language by its own name, which the page does not translate.
         "language": openiptv_core::i18n::Language::from_setting(&settings.language).setting(),
         "languages": openiptv_core::i18n::Language::ALL.iter().map(|language| [language.setting(), language.native_name()]).collect::<Vec<_>>(),

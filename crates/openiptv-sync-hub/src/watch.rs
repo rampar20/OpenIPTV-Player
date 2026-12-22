@@ -292,8 +292,11 @@ pub fn start(hub: &Arc<Hub>) {
         for playing in playing {
             let Some(hold) = &playing.hold else { continue };
             // Only the viewer's own choice takes a connection, never this refresh.
-            if let HoldAnswer::Taken { device } = hub.server.web_hold(&hold.id, &playing.viewer, &hold.device, &hold.profile, &hold.account, hold.max, &playing.title, false) {
-                *playing.taken.lock().expect("watch") = Some(device);
+            // No device: the admin closed it (#115).
+            match hub.server.web_hold(&hold.id, &playing.viewer, &hold.device, &hold.profile, &hold.account, hold.max, &playing.title, false) {
+                HoldAnswer::Taken { device } => *playing.taken.lock().expect("watch") = Some(device),
+                HoldAnswer::Closed => *playing.taken.lock().expect("watch") = Some(String::new()),
+                _ => {}
             }
         }
         watch.sources.lock().expect("watch").retain(|_, open| open.used.lock().expect("watch").elapsed() < FORGET_AFTER);
@@ -675,7 +678,7 @@ fn unlock(stream: &mut TcpStream, hub: &Hub, session: &str, body: &Value) {
 fn ping(hub: &Hub, body: &Value) -> Value {
     let token = body["token"].as_str().unwrap_or("");
     if let Some((device, _)) = hub.watch.taken.lock().expect("watch").remove(token) {
-        return json!({ "gone": true, "taken": device });
+        return json!({ "gone": true, "closed": device.is_empty(), "taken": device });
     }
     let Some(playing) = hub.watch.streams.lock().expect("watch").get(token).cloned() else {
         return json!({ "gone": true });
@@ -687,7 +690,7 @@ fn ping(hub: &Hub, body: &Value) -> Value {
         record(hub, &playing, false);
     }
     let taken = playing.taken.lock().expect("watch").clone();
-    json!({ "ok": true, "taken": taken })
+    json!({ "ok": true, "closed": taken.as_deref() == Some(""), "taken": taken })
 }
 
 /// Saves where a viewing got to, as a device does when its player stops.
@@ -1131,6 +1134,7 @@ impl<'a> Asked<'a> {
                 let who: Vec<String> = holders.iter().map(|holder| format!("{} ({})", holder_label(holder), holder.title)).collect();
                 Err((409, format!("All {max} connections for this playlist are in use: {}.", who.join(", "))))
             }
+            HoldAnswer::Closed => Err((409, "The Sync Hub's admin closed your connection to this playlist.".to_string())),
             _ => Ok(Some(hold)),
         }
     }

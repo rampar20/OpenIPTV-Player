@@ -102,32 +102,33 @@ internal object Leaving {
 /**
  * "Are you still watching?" (#95): live TV left playing with nothing pressed for this long asks,
  * and closes the app unless Yes is chosen within a minute, so a channel does not play to an
- * empty room for days and hold the account's connection.
+ * empty room for days and hold the account's connection. The wait is two and a half hours, or
+ * what the Sync Hub's Device Settings choose (#115).
  */
 internal object StillWatching {
     /** When the viewer last pressed or touched anything. */
     @Volatile
     private var lastInput = SystemClock.elapsedRealtime()
 
-    private const val QUIET_MS = 150L * 60 * 1000
     const val ANSWER_SECONDS = 60
 
     fun touched() {
         lastInput = SystemClock.elapsedRealtime()
     }
 
-    /** Whether live TV has played on with nothing pressed for two and a half hours. */
+    /** Whether live TV has played on with nothing pressed for the wait. */
     fun due(context: Context): Boolean = SystemClock.elapsedRealtime() - lastInput >= quietMs(context)
 
     /**
-     * A debug build can shorten the wait for testing: `adb shell setprop debug.openiptv.still_ms 60000`.
-     * Release builds always wait the full time.
+     * The hub's wait, else the app's own (core's `still_watching_wait`). A debug build can shorten
+     * it for testing: `adb shell setprop debug.openiptv.still_ms 60000`.
      */
     private fun quietMs(context: Context): Long {
-        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return QUIET_MS
+        val wait = context.openIptvApp().store.stillWatchingMinutes().toLong() * 60 * 1000
+        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return wait
         val set = runCatching {
             Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.openiptv.still_ms") as String
         }.getOrNull()
-        return set?.toLongOrNull()?.takeIf { it > 0 } ?: QUIET_MS
+        return set?.toLongOrNull()?.takeIf { it > 0 } ?: wait
     }
 }

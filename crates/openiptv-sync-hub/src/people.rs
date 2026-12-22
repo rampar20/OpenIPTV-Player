@@ -4,7 +4,8 @@
 //! either page. The rules of a profile's data are in core's `sync::profiles`.
 
 use openiptv_core::parental::{hash_pin, new_pin_problem};
-use openiptv_core::playlist::ItemKind;
+use openiptv_core::playlist::{ItemKind, PlaylistKind};
+use openiptv_core::sync::streams::account_key;
 use openiptv_core::settings::{now_ms, CategoryMove, WatchKind};
 use openiptv_core::sync::hub_list::new_list;
 use openiptv_core::sync::profiles::{self, categories_seen, picture_problem, CategoryEdit, OwnCategories, ProfileDoc};
@@ -57,9 +58,38 @@ pub fn picture(hub: &Hub, id: &str) -> Option<Vec<u8>> {
     profile.summary().picture_bytes()
 }
 
+/// The hub's Xtream playlists as (account key, playlist name), to name what a profile holds.
+fn accounts(hub: &Hub) -> Vec<(String, String)> {
+    hub.server
+        .own_list()
+        .map(|list| {
+            list.playlists
+                .iter()
+                .filter_map(|playlist| match &playlist.kind {
+                    PlaylistKind::Xtream(account) => Some((account_key(account), playlist.name.clone())),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The connections a profile holds now, each named by its playlist, for its editor (#115).
+fn connections(hub: &Hub, id: &str, accounts: &[(String, String)]) -> Vec<Value> {
+    hub.server
+        .profile_holds(id)
+        .into_iter()
+        .map(|held| {
+            let playlist = accounts.iter().find(|(key, _)| *key == held.account).map(|(_, name)| name.clone()).unwrap_or_default();
+            json!({ "account": held.account, "playlist": playlist, "device": held.device, "title": held.title, "idle": held.idle })
+        })
+        .collect()
+}
+
 /// What the admin page shows of the profiles.
 pub fn view(hub: &Hub) -> Value {
     let profiles = hub.server.profiles();
+    let accounts = accounts(hub);
     json!({
         "allowed": hub.profiles,
         "enabled": profiles.enabled,
@@ -70,6 +100,7 @@ pub fn view(hub: &Hub) -> Value {
             "picture": picture_version(&profile.picture),
             "hide_locked": profile.hide_locked,
             "admin": profile.admin,
+            "connections": connections(hub, &profile.id, &accounts),
         })).collect::<Vec<_>>(),
     })
 }
@@ -235,6 +266,15 @@ pub fn admin(hub: &Hub, path: &str, body: &Value) -> Done {
                     Ok(())
                 })
                 .map(|()| hub.auth.end_sessions_of(&id))
+        }
+        // Closes a profile's connection to one playlist's account (#115).
+        "close" => {
+            let account = text(body, "account");
+            if account.is_empty() {
+                return Done::Refused("Which connection?".into());
+            }
+            hub.server.close_profile_connection(text(body, "id"), account);
+            Ok(())
         }
         _ => return Done::Refused("Not found.".into()),
     };

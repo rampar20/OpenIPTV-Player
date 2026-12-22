@@ -352,6 +352,10 @@ pub struct SyncedSettings {
     pub parental_enabled: bool,
     pub parental_pin_hash: String,
     pub tmdb_api_key: String,
+    /// The wait before "Are you still watching?", in minutes; 0 for the app's own (#115).
+    /// Missing from hubs and devices before 0.2.10.
+    #[serde(default)]
+    pub still_watching_minutes: u32,
 }
 
 /// Everything a hub hands to its clients. Catalogs are not here: a client fetches
@@ -393,6 +397,7 @@ impl SyncPayload {
                 parental_enabled: state.parental_enabled,
                 parental_pin_hash: state.parental_pin_hash.clone(),
                 tmdb_api_key: state.tmdb_api_key.clone(),
+                still_watching_minutes: state.still_watching_minutes,
             },
         }
     }
@@ -448,6 +453,7 @@ impl SyncPayload {
         state.parental_enabled = settings.parental_enabled;
         state.parental_pin_hash.clone_from(&settings.parental_pin_hash);
         state.tmdb_api_key.clone_from(&settings.tmdb_api_key);
+        state.still_watching_minutes = settings.still_watching_minutes;
         before != SyncPayloadView::of(state)
     }
 

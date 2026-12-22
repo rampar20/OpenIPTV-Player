@@ -609,6 +609,16 @@ impl HubServer {
         }
     }
 
+    /// The connections a profile holds now, for its editor on the admin page (#115).
+    pub fn profile_holds(&self, profile: &str) -> Vec<super::streams::UserHold> {
+        self.lock().holds.of_user(Instant::now(), profile)
+    }
+
+    /// Closes a profile's connections to an account, from its editor on the admin page (#115).
+    pub fn close_profile_connection(&self, profile: &str, account: &str) -> bool {
+        self.lock().holds.close_user(Instant::now(), profile, account)
+    }
+
     /// Lets go of a web viewer's connection.
     pub fn web_release(&self, hold: &str) {
         self.lock().holds.release(Instant::now(), hold);

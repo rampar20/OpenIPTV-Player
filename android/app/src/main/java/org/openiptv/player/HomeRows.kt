@@ -283,6 +283,8 @@ internal fun NewHomeScreen(
                 focus,
                 loaded,
                 Modifier.fillMaxWidth().weight(1f),
+                playlistName = playlistName,
+                expires = expires,
                 load = { row -> if (row.key !in loaded) loaded[row.key] = rowCards(store, row.category!!) },
                 onFocused = { row, card ->
                     lastCard = "${row.key}/${card?.key ?: "view-all"}"
@@ -310,8 +312,6 @@ internal fun NewHomeScreen(
             open = railHasFocus,
             place = RailPlace.Home,
             actions = RailActions(
-                playlistName = playlistName,
-                expires = expires,
                 resumable = resumable,
                 onSearch = { search.pageOpen = true },
                 onHome = {},
@@ -354,8 +354,6 @@ internal fun railPlaceOf(kind: Kind) = when (kind) {
 
 /** What the rail's items do, from whichever screen shows it. */
 internal class RailActions(
-    val playlistName: String,
-    val expires: String,
     val resumable: Boolean,
     val onSearch: () -> Unit,
     val onHome: () -> Unit,
@@ -488,10 +486,6 @@ private fun Rail(
         }
         if (open) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp)) {
-                Text(
-                    if (actions.expires.isBlank()) actions.playlistName else "${actions.playlistName} · ${tf("Expires: {date}", "date" to actions.expires)}",
-                    color = Teal, fontFamily = HeavyFont, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
                 val offer = Updates.offer
                 if (offer != null) {
                     ActionButton(tf("Update to {version}", "version" to offer.version), Tone.Primary, Modifier.remembered(focus, "rail-update")) {
@@ -830,6 +824,8 @@ private fun Rows(
     focus: FocusMemory,
     loaded: Map<String, List<RowCard>>,
     modifier: Modifier,
+    playlistName: String,
+    expires: String,
     load: suspend (HomeRow) -> Unit,
     onFocused: (HomeRow, RowCard?) -> Unit,
     onOpen: (HomeRow, RowCard?) -> Unit,
@@ -850,12 +846,19 @@ private fun Rows(
             if (row.category != null) LaunchedEffect(row.key) { load(row) }
             val cards = if (row.category == null) row.cards else loaded[row.key]
             when {
-                row.key == CUSTOMIZE_ROW -> CustomizeTile(Modifier.remembered(focus, "$CUSTOMIZE_ROW/view-all").onFocusChanged {
-                    if (it.hasFocus) {
-                        onFocused(row, null)
-                        scope.launch { withFrameNanos {}; list.animateScrollToItem(index) }
+                row.key == CUSTOMIZE_ROW -> Column {
+                    CustomizeTile(Modifier.remembered(focus, "$CUSTOMIZE_ROW/view-all").onFocusChanged {
+                        if (it.hasFocus) {
+                            onFocused(row, null)
+                            scope.launch { withFrameNanos {}; list.animateScrollToItem(index) }
+                        }
+                    }) { onOpen(row, null) }
+                    // The playlist and its expiry, centred under the last row, as the classic footer has them (#116).
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                        FooterLine("Active Playlist:", playlistName)
+                        FooterLine("Playlist Expires:", expires)
                     }
-                }) { onOpen(row, null) }
+                }
                 // A category with nothing in it, or that failed to load, is left out.
                 cards != null && cards.isEmpty() -> {}
                 cards == null -> LoadingRow(row.title)

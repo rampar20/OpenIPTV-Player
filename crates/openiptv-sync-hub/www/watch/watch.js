@@ -1711,7 +1711,10 @@ class Player {
     if (!this.info) return;
     try {
       const answer = await api('watch/ping', { token: this.info.token, ...this.where() });
-      if (answer.taken) {
+      if (answer.closed) {
+        this.stop();
+        this.say(t("The Sync Hub's admin closed your connection to this playlist."));
+      } else if (answer.taken) {
         this.stop();
         this.say(tf('Stopped: this account is now playing on {taken}.', { taken: answer.taken }));
       } else if (answer.gone && this.request && !document.hidden) {

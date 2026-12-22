@@ -462,7 +462,7 @@ class PlayerActivity : ComponentActivity() {
         super.onResume()
         // This user started watching the playlist on another device, which took the connection.
         Connections.onTaken = { device ->
-            Toast.makeText(this, tf("Now playing on {device}", "device" to device), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (device.isEmpty()) tr(CLOSED_TEXT) else tf("Now playing on {device}", "device" to device), Toast.LENGTH_LONG).show()
             finish()
         }
         val url = intent.getStringExtra(EXTRA_URL) ?: return finish()
