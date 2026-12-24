@@ -76,7 +76,7 @@ The desktop app running the hub (Settings, Sync):
 | --- | --- | --- |
 | Android TV | Works. Tested on a Chromecast with Google TV HD (Android 14), a Xiaomi Mi Box 4 (Android 9), an NVIDIA Shield TV (Android 11), and the Android 16 TV emulator | ExoPlayer, with FFmpeg for audio the device lacks |
 | Windows | Works | WebView2 |
-| Linux | Works. Tested on Linux Mint 22.3 under X11 | WebKitGTK, which decodes through GStreamer |
+| Linux | Works. Tested on Linux Mint 22.3 under X11 and Wayland | WebKitGTK, which decodes through GStreamer |
 | macOS | Shares the desktop code, but has not been tested | System webview |
 | Android phones and tablets | Works, from the same APK. Tested on a Pixel 8 Pro and a OnePlus 6T | ExoPlayer |
 | Any browser, and iPhone as a home-screen app | Watch, served by the IPTV-Sync Hub at `/watch/`. See [docs/WATCH.md](docs/WATCH.md) | The browser's own, with hls.js |
