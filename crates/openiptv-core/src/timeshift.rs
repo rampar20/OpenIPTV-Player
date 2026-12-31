@@ -38,6 +38,8 @@ const FIRST_WAIT: Duration = Duration::from_secs(20);
 const FIRST_PIECES: usize = 2;
 /// A read that waits this long counts as a dropped connection.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
+/// After a reconnect, the recorder waits at most this long for the new part to start.
+const RESUME_WAIT: Duration = Duration::from_secs(8);
 
 /// Whether a live stream can be recorded: MPEG-TS, as its address says. HLS has its own
 /// window, and anything else might not be a stream this can cut.
@@ -338,6 +340,10 @@ struct Cutter {
     /// The stream marks its keyframes, so pieces wait for one.
     marks_keyframes: bool,
     join_next: bool,
+    /// After a reconnect: the clock recorded up to, and when the wait began. Panels often start
+    /// a new connection a few seconds back in their buffer, and those seconds played twice, so
+    /// what is already recorded is left out, and the new part starts on a keyframe.
+    resume_after: Option<(u64, Instant)>,
     /// The streams the programme carries, and where in the piece each last began a frame.
     streams: Vec<u16>,
     frame_starts: Vec<(u16, usize)>,
@@ -388,6 +394,21 @@ impl Cutter {
         } else if starts && Some(pid) == self.pmt_pid {
             self.read_pmt(payload);
             self.pmt = Some(*packet);
+        }
+        if let Some((after, waiting_since)) = self.resume_after {
+            if !(starts && Some(pid) == self.clock_pid) {
+                return None;
+            }
+            let pts = pes_pts(payload)?;
+            let step = secs_between(after, pts);
+            let waited = waiting_since.elapsed() >= RESUME_WAIT;
+            // A clock far behind is a new start, and keeps everything.
+            let repeated = step <= 0.0 && step > -CLOCK_JUMP_SECS;
+            let may_start = keyframe || !self.clock_is_video || !self.marks_keyframes;
+            if !waited && (repeated || !may_start) {
+                return None;
+            }
+            self.resume_after = None;
         }
         let mut cut = None;
         if starts && Some(pid) == self.clock_pid {
@@ -495,6 +516,7 @@ impl Cutter {
 
     /// The connection was made again: the next piece starts a new clock.
     fn rejoin(&mut self) {
+        self.resume_after = self.last_pts.filter(|_| self.clock_pid.is_some()).map(|pts| (pts, Instant::now()));
         self.partial.clear();
         self.piece.clear();
         self.piece_start = None;
@@ -690,6 +712,49 @@ mod tests {
         let joins: Vec<bool> = cuts.iter().map(|cut| cut.join).collect();
         assert_eq!(joins.iter().filter(|join| **join).count(), 1);
         assert!(cuts.iter().all(|cut| cut.bytes[0] == SYNC));
+    }
+
+    /// The clock of every frame the pieces hold, in order.
+    fn frame_clocks(cuts: &[Cut]) -> Vec<u64> {
+        let mut clocks = Vec::new();
+        for cut in cuts {
+            for packet in cut.bytes.chunks(PACKET) {
+                let pid = (u16::from(packet[1] & 0x1F) << 8) | u16::from(packet[2]);
+                if pid == 0x100 && packet[1] & 0x40 != 0 {
+                    let adaptation = if packet[3] & 0x20 != 0 { usize::from(packet[4]) + 1 } else { 0 };
+                    clocks.extend(pes_pts(&packet[4 + adaptation..]));
+                }
+            }
+        }
+        clocks
+    }
+
+    #[test]
+    fn what_the_panel_sends_again_after_a_reconnect_is_recorded_once() {
+        // Four seconds, then the panel drops the connection and starts the next one 1.6 seconds
+        // back in its buffer, as panels do: those seconds played twice.
+        let mut cutter = Cutter::default();
+        let mut cuts = cutter.push(&stream(100, 900_000));
+        cuts.extend(cutter.flush());
+        cutter.rejoin();
+        cuts.extend(cutter.push(&stream(140, 900_000 + 60 * 3600)));
+        cuts.extend(cutter.flush());
+        let clocks = frame_clocks(&cuts);
+        assert!(clocks.windows(2).all(|pair| pair[1] > pair[0]), "a frame came again: {clocks:?}");
+        assert!(clocks.contains(&(900_000 + 198 * 3600)), "the new part is kept");
+        assert_eq!(cuts.iter().filter(|cut| cut.join).count(), 1);
+        // The piece after the join starts on a keyframe, so no frame decodes broken.
+        let after = cuts.iter().position(|cut| cut.join).unwrap();
+        assert_eq!(frame_clocks(&cuts[after..after + 1])[0], 900_000 + 110 * 3600);
+
+        // A panel whose clock starts again from nothing after a reconnect keeps it all.
+        let mut cutter = Cutter::default();
+        let mut cuts = cutter.push(&stream(100, 90_000_000));
+        cuts.extend(cutter.flush());
+        cutter.rejoin();
+        cuts.extend(cutter.push(&stream(100, 0)));
+        cuts.extend(cutter.flush());
+        assert!(frame_clocks(&cuts).contains(&0));
     }
 
     #[test]
